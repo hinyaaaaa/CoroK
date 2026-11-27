@@ -6,11 +6,11 @@
    sync-core.js の「バックエンド」インターフェースを実装する薄い層で、同期のロジックはここに置かない。
 
    Firestore の構成（すべて users/{uid} の下。ルールは firestore.rules。Temper と同じルールで足りる）:
-     va_decks/{deckId}   { id, json, updatedAt, deletedAt }
-     va_words/{wordId}   { id, json, updatedAt, deletedAt }
-     va_meta/settings    { id, json, updatedAt }
-   Temper と同じ Firebase プロジェクトを共有しても、コレクション名の接頭辞 va_ で分かれるので混ざらない。
-   Firebase アプリも別名（'vocaair'）で初期化するので、ログイン状態・オフライン用キャッシュも Temper とは独立
+     cr_decks/{deckId}   { id, json, updatedAt, deletedAt }
+     cr_items/{wordId}   { id, json, updatedAt, deletedAt }
+     cr_meta/settings    { id, json, updatedAt }
+   Temper と同じ Firebase プロジェクトを共有しても、コレクション名の接頭辞 cr_ で分かれるので混ざらない。
+   Firebase アプリも別名（'corok'）で初期化するので、ログイン状態・オフライン用キャッシュも Temper とは独立
    （ログイン・ログアウトが Temper に影響しない。メールアドレスとパスワードは同じものを使える）。
 
    SDK のバージョンは Temper と同じ 11.0.2 に揃えること（同じ端末のキャッシュ形式が食い違わないように）。
@@ -18,7 +18,7 @@
 (function (root) {
   'use strict';
   const FB = 'https://www.gstatic.com/firebasejs/11.0.2';
-  const APP_NAME = 'vocaair';
+  const APP_NAME = 'corok';
   const BATCH = 400; // Firestore の1回の書き込みは500件まで
 
   let appSingleton = null;
@@ -57,6 +57,8 @@
         let unsubs = [];
         let pushStatus = () => {};
         return {
+          /** 1日の記録（cr_daily/{yyyy-mm-dd}）。書くだけで、読まない。同じ日は上書き */
+          writeDaily(rec) { return fsMod.setDoc(fsMod.doc(db, `${base}/cr_daily/${rec.date}`), rec); },
           start(handlers) {
             pushStatus = handlers.onStatus;
             const pending = { decks: false, words: false, settings: false };
@@ -74,9 +76,9 @@
                 const d = c.doc.data();
                 return { kind, id: String(d.id == null ? c.doc.id : d.id), json: d.json == null ? null : d.json, updatedAt: Number(d.updatedAt) || 0, deletedAt: d.deletedAt || null };
               });
-            unsubs.push(fsMod.onSnapshot(fsMod.collection(db, `${base}/va_decks`), (s) => first('decks', toDocs(s, 'deck')), fail));
-            unsubs.push(fsMod.onSnapshot(fsMod.collection(db, `${base}/va_words`), (s) => first('words', toDocs(s, 'word')), fail));
-            unsubs.push(fsMod.onSnapshot(fsMod.doc(db, `${base}/va_meta/settings`), (s) => {
+            unsubs.push(fsMod.onSnapshot(fsMod.collection(db, `${base}/cr_decks`), (s) => first('decks', toDocs(s, 'deck')), fail));
+            unsubs.push(fsMod.onSnapshot(fsMod.collection(db, `${base}/cr_items`), (s) => first('words', toDocs(s, 'word')), fail));
+            unsubs.push(fsMod.onSnapshot(fsMod.doc(db, `${base}/cr_meta/settings`), (s) => {
               const d = s.exists() && !s.metadata.hasPendingWrites ? s.data() : null;
               first('settings', d ? [{ kind: 'settings', id: 'settings', json: d.json, updatedAt: Number(d.updatedAt) || 0 }] : []);
             }, fail));
@@ -91,9 +93,9 @@
               const batch = fsMod.writeBatch(db);
               part.forEach((it) => {
                 if (it.kind === 'settings') {
-                  batch.set(fsMod.doc(db, `${base}/va_meta/settings`), { id: 'settings', json: it.json, updatedAt: it.updatedAt });
+                  batch.set(fsMod.doc(db, `${base}/cr_meta/settings`), { id: 'settings', json: it.json, updatedAt: it.updatedAt });
                 } else {
-                  const coll = it.kind === 'deck' ? 'va_decks' : 'va_words';
+                  const coll = it.kind === 'deck' ? 'cr_decks' : 'cr_items';
                   batch.set(fsMod.doc(db, `${base}/${coll}/${safeId(it.id)}`), { id: it.id, json: it.json, updatedAt: it.updatedAt, deletedAt: it.deletedAt });
                 }
               });
@@ -111,7 +113,7 @@
                 return { kind, id: String(x.id == null ? d.id : x.id), json: x.json == null ? null : x.json, updatedAt: Number(x.updatedAt) || 0, deletedAt: x.deletedAt || null };
               });
             };
-            const [decks, words] = await Promise.all([read('va_decks', 'deck'), read('va_words', 'word')]);
+            const [decks, words] = await Promise.all([read('cr_decks', 'deck'), read('cr_items', 'word')]);
             return { decks, words };
           },
         };
@@ -119,5 +121,6 @@
     };
   }
 
-  root.VaSyncFirebase = { loadFirebase };
+  root.CK = root.CK || {};
+  root.CK.SyncFirebase = { loadFirebase };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,4 +1,111 @@
-# HANDOFF — VocaAir
+# HANDOFF — CoroK
+
+CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古典などを **コロケーション（相性のよい語のつながり）** で覚えられ、普通の暗記も同じアプリでできる。iPhone のホーム画面に追加して使う PWA（SPA）で、オフラインで動き、Firebase 経由で PC とスマホを同期する。
+実装の指示書は `docs/IMPLEMENTATION.md`。このファイルは「いまどうなっているか」と「次の人が迷わないための決まりごと」を書く。
+
+リポジトリ: `hinyaaaaa/CoroK`
+
+## 現在の状態（v1.12.1）
+- **フェーズ3（コロケ）・4（FSRS と1日の量）・5（UI の全面的な作り直し）まで完了**。**未了**: フェーズ6の実機確認（iPhone での見た目・オフライン・2台同期）、Temper が `cr_daily` を読む側。画面案は下の「画面案（v1.12.1）」
+- 端末の保存形式は `cr_decks` / `cr_words` のまま。項目は `kind`（なければ単語）。学習状態は項目の `srs.<種類>`（単語は `main`、コロケは `recall` / `cloze` / `pick`）に FSRS の値を数値だけで持つ。旧データ（`ef` `interval` `nextDue` `state` など）は、**最初に採点するときに** `legacy` へ移す。それまでは触らない（同期で全件を再送しないため）。形式更新の一括変換はしていないので、控えは取っていない
+- 計算は `js/core/srs.js`（FSRS: `vendor/ts-fsrs.umd.js`）、量の制御は `js/core/budget.js`、1日の記録は `js/core/daily.js`、コロケの出題は `js/core/colloc.js`。どれも画面・保存先に依存しない純粋なロジックで、`tests/test_*.js` が node で検査する。画面とのつなぎは `js/legacy/app.js`
+- 学習ステップは使わない（`enable_short_term:false`）。間違えた問題は `srs.<種類>.retry = 1`・期限=いま にして、次の旅程の先頭に出す。`miss`（不正解の累計）が `leechLimit`（既定8）に達した項目は `held = true` で保留
+- 端末だけの記録: `cr_today`（今日の集計）・`cr_streak`・`cr_qstats`（回答時間の実績）・`cr_journal`（旅の手帳）・`cr_daily_pending`（送れなかった `cr_daily`）。同期するのは `cr_decks` / `cr_items` / 設定のみ。`cr_daily/{yyyy-mm-dd}` は書くだけ（`CK.Sync.pushDaily`）
+- 設定（`cr_settings`）: `sessionSize` `newCardsPerDay` `reviewMax` `retention` `leechLimit` `soundOn` `dim`（背景の暗さ 0.25〜0.75） `wrongHold`（不正解のあとタップで進むか。既定 true）
+- 次: フェーズ6（実機検証）
+
+## 画面案（v1.12.1）
+- **モチーフ**: 1回の学習 ＝ 1区間（出発地 → 目的地）。到着すると手帳の頁に朱印が押され、旅の手帳に並ぶ。**紙**（乗車券 `.ticket`・問題の札 `.sentence-box`・手帳の頁 `.leaf`・貼り込み帳 `.jr-entry`）は和紙色に墨、**それ以外**はぼかしのない濃紺の面（`--panel`）。砂色（`--accent`）は暗い面の上の主役、朱（`--shu`）は**紙の上の印のためだけ**（他の用途に使わない）。丸いタグ・丸いボタン・輪の図・ガラス（backdrop-filter）は使わない（`--pill` は 8px）
+- **書体**: 日本語は Zen Old Mincho、英語は Newsreader（`.lat`）。判定は `isLatin()`（`js/ui/kit.js`）
+- **ホームの乗車券**: `ticketHtml()`（`js/ui/home.js`）。切り欠きは CSS の `mask`、点線は半券の `::before`。状態は4つ（今日の旅程・途中の旅程・自由に練習・済）
+- **地名の組版**: 長い地名は `cityHtml()`（「・」で区切って折り返す）と `placeFont()`（長さで大きさを変える）を必ず通す
+- **画面**: ホーム／出題／到着／旅の手帳／項目の管理（＋編集シート）／取り込み・書き出し／設定。画面ID: `home` `quiz` `result` `journal` `words` `data` `settings`。タブは 4つ（ホーム・手帳・データ・設定）。出題と到着はタブを隠す（`body.focus`）
+- **シート**（`.overlay.sheet`）: 単語帳の切り替え `sheet-decks`、学習のしかた `sheet-board`、項目の追加・編集 `modal-word`、取り込みのプレビュー `modal-import`。小さなダイアログ（`.overlay.dialog`）: `modal-new-deck`・`modal-confirm`。開閉は `openModal` / `closeModal`（`kit.js`）。操作ボタンはシートの下に固定する
+- **路線**: 出題の `#q-route`。出発地・目的地は、学習をはじめるときに `qFromIdx` / `qToIdx` に決まり、中断しても `cr_session_v2`（`from` `to` `res`）で戻る。「自由に練習」は場所を動かさない（出発地＝目的地）
+- **朱印**: `sealHtml(city, {size, animate, date})`。文字は縦書きの機能を使わず、1文字ずつ縦に積む（フォントによる字送りの差を避けるため）。かすれは SVG フィルター `#ink`（対応しない環境ではきれいな印のまま）
+- **背景の切り替え**: `scenery.js` の `swapBackground`（前の絵を `.dest-ghost` として重ねて消す）。目的地の写真は `CK.Scenery.preload(idx)` で先に端末へ保存する。手帳のサムネイルは `CK.Scenery.thumb(idx)`（保存済みだけ・通信しない）
+
+### データの出し入れ（フェーズ2）の決まりごと
+- バックアップ JSON: `{format:'corok-backup', schemaVersion, appVersion, exportedAt, decks, items, settings, journey}`。`items[].kind` は `word`（`word`）か `colloc`（`phrase`・`example`・`head`）。知らないフィールドは捨てずに保持する
+- **版を上げる手順**（バックアップの形を変えるとき）: `js/core/io.js` の `SCHEMA` を 1 上げ、`MIGRATIONS[旧版-1]` に「旧版 → 次の版」の変換を足し、`tests/test_io.js` に往復を足す。古いファイルは順に変換して読む。新しすぎるファイルは断る
+- 取り込みは「プレビュー → 追加（既定）／置き換え（確認つき）」。追加は既存に触れず、同じ中身は重複として入れず、ID だけ重なって中身が違うものは振り直す。反映の直前に `CK.Snapshots` へ控える（3世代）。控えを作れない環境では、置き換えを中止する
+- 表（CSV / Excel）は取り込みと同じ列構成（単語: No/単語/意味/メモ、コロケ: No/フレーズ/意味/例文/見出し語/メモ）。学習の進み具合は含めない。CSV は BOM つき UTF-8・CRLF。取り込み側は、数字・日付に変換されないよう文字列のまま読む
+- 表の書き出しでは、`=` `+` `@` で始まるセルを加工していない（往復で値が変わるため）。他人から受け取ったデータを書き出して Excel で開くときは、数式として解釈されうる点に注意
+- コロケ項目は、単語と同じく一覧・出題・同期・書き出しの対象（v0.3 以降）
+- 画面の取り込みは、表の種類（単語／コロケ）を `CK.IO.parseTable` で判定して取り込む
+- 実機（iPhone）でしか確かめられないことは **未確認**（下の「未検証」を参照）
+- 画面を足したら、`tests/ui_audit.py` の `steps` にも足す（44px・横スクロールの検査）。見た目は `python3 tests/shots.py` で全画面を撮って確認する
+
+## 識別子と保存先（VocaAir・Temper と混ぜない）
+同じ origin（`hinyaaaaa.github.io`）で VocaAir・Temper も動くため、名前を分けてある。
+
+| 種類 | VocaAir v1.11.0 | CoroK |
+|---|---|---|
+| 端末の保存キー（localStorage） | `vq_*` / `va_*` | `cr_*`（同期・設定の保存キーは `corok-*`） |
+| Cache Storage | `va-shell-v…` / `va-photos-v2` / `va-runtime-v1` | `corok-shell-v…` / `corok-photos-v1` / `corok-runtime-v1` |
+| Firestore（`users/{uid}/…`） | `va_decks` / `va_words` / `va_meta` | `cr_decks` / `cr_items` / `cr_meta` |
+| Firebase アプリ名 | `vocaair` | `corok` |
+| グローバル | `VaSync` / `VaSyncCore` / `VaSyncFirebase` / `Scenery` | `CK.Sync` / `CK.SyncCore` / `CK.SyncFirebase` / `CK.Scenery`（`window.CK` の下） |
+| HTML のメタ | `va-build` | `corok-build` |
+
+- サービスワーカーの掃除・自己修復は **`corok-` で始まるキャッシュだけ** を対象にする（他アプリのキャッシュを消さない）。`tools/audit.py` と `tests/smoke.py` が確認する
+- `firestore.rules`（`users/{uid}/**`）は変更しない（`tools/audit.py` が内容のハッシュで確認する）
+- VocaAir の旧データには触れない。移行はバックアップ JSON の取り込み（フェーズ2）で行う
+
+## ファイル構成（v1.12.1）
+```
+index.html / styles.css / manifest.webmanifest / sw.js / firestore.rules / icons/ / vendor/
+js/core/version.js        … 版と識別子の唯一の定義（CK.VERSION など）
+js/core/io.js             … バックアップ JSON・取り込みの計画・表（CSV）の純粋なロジック（CK.IO）
+js/core/snapshot.js       … 取り込み前の控え（IndexedDB `corok-snapshots`、3世代。CK.Snapshots）
+js/ui/kit.js              … 画面の共通部品（アイコン・通知・シート・確認・画面遷移・朱印とリングの描画）
+js/ui/home.js / session.js / arrival.js / journal.js / words.js / data.js / settings.js / boot.js … 画面ごとの描画と操作
+js/legacy/app.js          … データ層・復習の計算・出題エンジン・景色の管理だけが残った（604行）。次の機会に js/core へ移して無くす
+js/sync/sync-core.js      … 同期エンジン（CK.SyncCore）
+js/sync/sync-firebase.js  … Firebase 接続（CK.SyncFirebase）
+js/sync/sync.js           … 同期の画面・ログイン（CK.Sync）
+scenery.js, scenery-data.js … 景色（CK.Scenery）
+tools/audit.py            … 参照ファイル・版・保存先の名前・外部通信先・rules の検査
+tools/check.sh            … 監査 + 構文検査 + 全テスト（push 時の自動検査と同じ）
+tests/                    … test_io.js（出し入れの単体）/ test_data.py（出し入れの通し・実ブラウザ）/ test_sync.js（同期の模擬）/ smoke.py（オフライン起動）/ ui_audit.py（44px・横スクロール）/ fixture.js（サンプルデータ）
+docs/                     … IMPLEMENTATION.md / HANDOFF_CoroK.md（このファイル）/ SYNC_SETUP.md
+.github/workflows/check.yml … push・PR で tools/check.sh を実行
+```
+
+## 版を上げる手順
+1. `js/core/version.js` の `CK.VERSION`
+2. `index.html` の `<meta name="corok-build">` と、全 `<script>`・`<link>` の `?v=`
+3. `sw.js` の `VERSION`（`corok-shell-vX.Y.Z`）と `V`（`?v=X.Y.Z`）。`SHELL` の並びは `index.html` の `<script>` と同じ順
+4. `manifest.webmanifest` の `corok_version`
+5. `CHANGES.md` の先頭見出し（`# CoroK vX.Y.Z`）
+6. `bash tools/check.sh` が通ること
+
+## 検査とテスト
+- `python3 tools/audit.py` … 参照ファイルが無いまま出る不具合（VocaAir v1.10.2）の再発防止。新しい `<script>` を足したら `sw.js` の `SHELL` にも足す
+- `node tests/test_io.js` … 往復の一致、VocaAir 旧形式、危険な入力、版の変換、取り込み計画、CSV
+- `python3 tests/test_data.py` … 実ブラウザで、プレビュー→追加／置き換え→控えから戻す→JSON・CSV・Excel の書き出しと読み戻し
+- `node tests/test_sync.js` … 同期の模擬（2端末・一部失敗・全件照合）。実データ不要（`tests/fixture.js`）
+- `python3 tests/smoke.py` … 初回起動→殻をキャッシュ→ネットを切って再読み込みしても起動する／保存キー／他アプリのキャッシュを消さない
+- `python3 tests/ui_audit.py` … 3つの画面幅で、横スクロールの超過と 44px 未満の操作要素を調べる
+- VocaAir 版にあった `heal.py`（旧 index.html との混在の再現）、`test_scenery.py`（景色の絞り込み）、`test_sync_ui.py` は、旧キー・実データ・絶対パスに依存していたため **未移植**。景色・同期の画面に手を入れるフェーズで作り直す
+
+## 未検証（実機が必要）
+- **v1.12.1 の見た目は、PC のヘッドレスブラウザ（Chromium）でのみ確認**。書体（Zen Old Mincho・Newsreader）はネットから取れない環境だったので代替書体で、風景は合成画像で確かめた。iPhone Safari では、朱印のかすれ（SVG フィルター）・書体・シートの動き・キーボードを出したときの入力欄の見え方を、実機で見る
+- 景色の先読み・クロスフェード・手帳のサムネイルは、Wikimedia に届く環境で確かめていない（`preload` / `thumb` は失敗しても何も起きない作り）
+- **VocaAir の実際のバックアップ（`VocaAir_save_data.json`）の取り込み**: この環境には実データがなく、同じ形のサンプル（3冊・1,929語・重複 ID 126 件）で確認した。実ファイルは、設定の「ファイルから取り込む」でプレビューを見てから反映する（反映前に自動で控える）
+- iPhone Safari での CSV / Excel の保存（ダウンロードの挙動は端末依存）
+- iPhone でのホーム画面追加、機内モードでの学習、2台での同期、景色のオフライン表示（フェーズ6のチェックリスト）
+- Firebase 実機での同期（コレクション名を `cr_*` に変えただけだが、実環境では未確認）
+- GitHub Actions の実行（`.github/workflows/check.yml` はこの環境では走らせていない。同じ内容の `tools/check.sh` は手元で通っている）
+
+## 既知のリスク
+- 同じ origin の **VocaAir v1.11.0 のサービスワーカーは、自分の名前以外のキャッシュを消す**（`corok-*` も対象）。VocaAir を更新・再有効化した直後は CoroK の殻キャッシュが消えることがあり、次にオンラインで開くと再取得される。気になる場合は VocaAir 側の `sw.js` の掃除を `va-` 始まりに限る修正を入れる（別作業）
+
+---
+
+# 以降は VocaAir v1.11.0 時点の記録（参考）
+上の対応表で名前を読み替えること（`app.js` → `js/legacy/app.js`、`sync*.js` → `js/sync/`、`vq_`/`va_` → `cr_`、`VaSync` → `CK.Sync` など）。
+
 
 このドキュメントは、VocaAir（世界各地を旅するように学ぶ単語帳アプリ）のUI作業の引き継ぎメモです。次にこのプロジェクトを触る人（未来のhinya、または別のセッションのClaude）が、方針を再確認せずに続きから作業できることを目的としています。
 

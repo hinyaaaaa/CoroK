@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# CoroK の全検査（push 時の自動検査と同じ内容）。リポジトリ直下で: bash tools/check.sh
+set -u
+cd "$(dirname "$0")/.."
+fail=0
+step() { echo; echo "=== $1"; shift; "$@" || { echo "!!! 失敗: $*"; fail=1; }; }
+step "監査 (tools/audit.py)" python3 tools/audit.py
+for f in $(find js scenery.js scenery-data.js sw.js tests tools -name '*.js' -not -path '*/node_modules/*'); do
+  node --check "$f" || { echo "!!! 構文エラー: $f"; fail=1; }
+done
+echo; echo "=== JS 構文検査 完了"
+step "取り込み・書き出しの単体テスト (tests/test_io.js)" node tests/test_io.js
+step "コロケの出題 (tests/test_colloc.js)" env TZ=Asia/Tokyo node tests/test_colloc.js
+step "復習の計算 FSRS (tests/test_srs.js)" env TZ=Asia/Tokyo node tests/test_srs.js
+step "1日の量 (tests/test_budget.js)" env TZ=Asia/Tokyo node tests/test_budget.js
+step "同期の模擬テスト (tests/test_sync.js)" node tests/test_sync.js
+step "オフライン起動テスト (tests/smoke.py)" python3 tests/smoke.py
+step "データの出し入れの通し検査 (tests/test_data.py)" python3 tests/test_data.py
+step "通し検査 コロケ・FSRS・1日の量 (tests/test_e2e.py)" python3 tests/test_e2e.py
+step "画面基準検査 (tests/ui_audit.py)" python3 tests/ui_audit.py
+echo; [ "$fail" = 0 ] && echo "すべて通りました" || echo "失敗があります"
+exit "$fail"

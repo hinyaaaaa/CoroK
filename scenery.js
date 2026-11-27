@@ -16,15 +16,12 @@
   const ANCHORS = (Array.isArray(window.SCENERY_ANCHORS) && window.SCENERY_ANCHORS.length) ? window.SCENERY_ANCHORS : FALLBACK_ANCHORS;
   const THUMB_W = 1920;                       // Wikimediaの標準サムネイル幅
   const API = 'https://commons.wikimedia.org/w/api.php';
-  const PHOTO_CACHE = 'va-photos-v2';          // v1.9.1: 旧基準（風景以外が混ざった）の保存分は引き継がない
+  const PHOTO_CACHE = 'corok-photos-v1';          // v1.9.1: 旧基準（風景以外が混ざった）の保存分は引き継がない
   const MAX_POOL = 80;                        // 端末に保存しておく写真の上限
-  const KEY_PICK = 'va_scn_pick_v2';           // 地点index → 選ばれた写真
-  const KEY_POOL = 'va_scn_pool_v2';           // オフラインで使える写真のメタ情報
-  const KEY_BLOCK = 'va_scn_block';           // 「表示しない」にした写真
-  const KEY_RECENT = 'va_scn_recent';         // 最近行った地点（重複回避）
-  // v1.9.1: 旧基準で選ばれた写真の記録と保存分を片付ける（「表示しない」の記録 va_scn_block は残す）
-  try { localStorage.removeItem('va_scn_pick'); localStorage.removeItem('va_scn_pool'); } catch (e) { /* 消せなくても支障はない */ }
-  try { if (window.caches) caches.delete('va-photos-v1'); } catch (e) { /* 同上 */ }
+  const KEY_PICK = 'cr_scn_pick';           // 地点index → 選ばれた写真
+  const KEY_POOL = 'cr_scn_pool';           // オフラインで使える写真のメタ情報
+  const KEY_BLOCK = 'cr_scn_block';           // 「表示しない」にした写真
+  const KEY_RECENT = 'cr_scn_recent';         // 最近行った地点（重複回避）
 
   /* ---------- 地点カタログ ---------- */
   // 区画: [距離km, 方位の数] のリング。中心1 + 8 + 12 + 16 + 24 = 61
@@ -59,8 +56,9 @@
   function randomPlaceIdx(excludeIdx) {
     const recent = new Set(ls.get(KEY_RECENT, []));
     let i, guard = 0;
+    const exAnchor = typeof excludeIdx === 'number' ? Math.floor(excludeIdx / CELLS_PER) : -1;   // 直前と同じ街の別の区画は避ける（「京都 → 京都」を防ぐ）
     do { i = rand(PLACE_COUNT); guard++; }
-    while ((i === excludeIdx || (recent.has(i) && guard < 30)) && guard < 60);
+    while ((i === excludeIdx || Math.floor(i / CELLS_PER) === exAnchor || (recent.has(i) && guard < 30)) && guard < 80);
     return i;
   }
   function markVisited(idx) {
@@ -275,6 +273,20 @@
     return GRADIENTS[Math.abs(h) % GRADIENTS.length];
   }
 
+  /* 背景の切り替え: 前の絵をいったん重ねて残し、ゆっくり消す（場所が変わる瞬間をやわらかく見せる） */
+  function swapBackground(layer, bg) {
+    const prev = layer.style.backgroundImage;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prev && prev !== bg && layer.classList.contains('show') && !reduce && layer.parentNode) {
+      const g = document.createElement('div');
+      g.className = 'dest-ghost'; g.style.backgroundImage = prev;
+      layer.parentNode.insertBefore(g, layer.nextSibling);
+      requestAnimationFrame(() => requestAnimationFrame(() => { g.style.opacity = '0'; }));
+      setTimeout(() => { if (g.parentNode) g.parentNode.removeChild(g); }, 1300);
+    }
+    layer.style.backgroundImage = bg;
+  }
+
   let token = 0, lastBlob = null, current = null;
   function setCredit(photo) {
     const el = document.getElementById('dest-credit');
@@ -295,7 +307,7 @@
     if (!layer) return;
     const p = place(idx);
     current = { idx, photo: null };
-    layer.style.backgroundImage = gradientFor(p.city);
+    swapBackground(layer, gradientFor(p.city));
     setCredit(null);
     let photo = null;
     try { photo = await resolvePhoto(idx); } catch (e) {}
@@ -316,10 +328,25 @@
     if (src) {
       if (lastBlob && lastBlob !== src && lastBlob.startsWith('blob:')) { try { URL.revokeObjectURL(lastBlob); } catch (e) {} }
       lastBlob = src;
-      layer.style.backgroundImage = `url("${src}")`;
+      swapBackground(layer, `url("${src}")`);
       current.photo = photo;
       setCredit(photo);
     }
+  }
+
+  /** 目的地の写真を先に決めて、端末に保存しておく（到着の瞬間に待たせないため）。失敗しても何も起きない */
+  async function preload(idx) {
+    try {
+      const photo = await resolvePhoto(idx);
+      if (photo && navigator.onLine) await savePhoto(photo);
+      return !!photo;
+    } catch (e) { return false; }
+  }
+  /** 手帳のサムネイル用。保存済みの写真だけを使う（通信しない）。無ければ null */
+  async function thumb(idx) {
+    const photo = ls.get(KEY_PICK, {})[idx];
+    if (!photo) return null;
+    return blobUrlFromCache(photo.url);
   }
 
   function blockCurrent() {
@@ -334,9 +361,10 @@
     show(current.idx);
   }
 
-  window.Scenery = {
+  window.CK = window.CK || {};
+  window.CK.Scenery = {
     PLACE_COUNT, place, randomPlaceIdx, markVisited, show,
-    prefetchPack, clearOffline, offlineCount, maxPool: MAX_POOL,
+    prefetchPack, clearOffline, offlineCount, maxPool: MAX_POOL, preload, thumb, gradientFor,
     _test: { acceptPage, CELLS, normTitle, categoriesOf, LAND_OK, LAND_NG },
   };
 })();

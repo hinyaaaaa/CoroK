@@ -1,0 +1,162 @@
+/* CoroK — 項目の管理と、追加・編集のシート（js/ui/words.js） */
+
+let wordsDeckId = null, editingWordId = null, editKind = 'word', wordsFilter = 'all', wordsShown = 100;
+const WORDS_PAGE = 100;
+
+function openWords(deckId) {
+  wordsDeckId = deckId; wordsFilter = 'all'; wordsShown = WORDS_PAGE;
+  document.getElementById('word-search').value = '';
+  showScreen('words');
+}
+function wordsReset() { wordsShown = WORDS_PAGE; renderWords(); }
+function setWordsFilter(f) { wordsFilter = f; wordsShown = WORDS_PAGE; renderWords(); }
+function moreWords() { wordsShown += WORDS_PAGE; renderWords(); }
+
+/** 項目の学習の状態（保留中・未学習・復習待ち・次回◯日後）。filter 用の判定にも使う */
+function itemStatus(w, now) {
+  if (w.held) return { key: 'held', text: '保留中' };
+  const dues = CK.SRS.keysOf(w).map(k => CK.SRS.dueOf(w, k, now)).filter(d => d != null);
+  if (!dues.length) return { key: 'new', text: '未学習' };
+  const min = Math.min(...dues);
+  return min <= now ? { key: 'due', text: '復習待ち' } : { key: 'later', text: `次回 ${Math.ceil((min - now) / 86400000)}日後` };
+}
+
+function renderWords() {
+  const deck = loadDecks().find(d => d.id === wordsDeckId);
+  if (!deck) { showScreen('home'); return; }
+  const now = Date.now();
+  const all = loadWords().filter(w => w.deckId === wordsDeckId);
+  const st = new Map(all.map(w => [w, itemStatus(w, now)]));
+  const cnt = { all: all.length, word: 0, colloc: 0, due: 0, held: 0 };
+  all.forEach(w => { if (w.kind === 'colloc') cnt.colloc++; else cnt.word++; const k = st.get(w).key; if (k === 'due') cnt.due++; if (k === 'held') cnt.held++; });
+  const FILTERS = [['all', 'すべて'], ['word', '単語'], ['colloc', 'コロケ'], ['due', '復習待ち'], ['held', '保留中']];
+  document.getElementById('word-filters').innerHTML = FILTERS.filter(([k]) => k === 'all' || cnt[k] > 0 || wordsFilter === k)
+    .map(([k, label]) => `<button class="chip" aria-pressed="${wordsFilter === k}" onclick="setWordsFilter('${k}')">${label}<span class="n">${cnt[k]}</span></button>`).join('');
+
+  const q = normalizeKey(document.getElementById('word-search').value);
+  const hay = w => (w.kind === 'colloc' ? [w.phrase, w.trans, w.example, w.head, w.memo] : [w.word, w.trans, w.memo]).filter(Boolean).join(' ');
+  const pass = w => wordsFilter === 'all' || (wordsFilter === 'word' && w.kind !== 'colloc') || (wordsFilter === 'colloc' && w.kind === 'colloc') || st.get(w).key === wordsFilter;
+  const list = all.filter(w => pass(w) && (!q || normalizeKey(hay(w)).includes(q)));
+  document.getElementById('words-title').textContent = deck.name;
+  document.getElementById('words-count').textContent = (q || wordsFilter !== 'all') ? `${list.length} / ${all.length} 項目` : `${all.length} 項目`;
+
+  const rows = list.slice(0, wordsShown).map(w => {
+    const isC = w.kind === 'colloc';
+    const title = isC ? CK.Colloc.parse(w.phrase).parts.map(p => p.blank ? `<mark class="wr-blank">${esc(p.text)}</mark>` : esc(p.text)).join('') : esc(w.word);
+    const bad = isC && !CK.Colloc.isValid(w) ? '<span class="wr-flag">空欄なし</span>' : '';
+    const s = st.get(w);
+    const tagCls = s.key === 'due' ? 'tag due' : s.key === 'held' ? 'tag due' : s.key === 'later' ? 'tag ok' : 'tag';
+    return `<div class="word-row${w.held ? ' held' : ''}"><div class="wr-main"><div class="wr-word ${isC || isLatin(w.word) ? 'lat' : 'ja'}">${isC ? '<span class="wr-kind">コロケ</span>' : ''}${title}${bad}</div>
+      <div class="wr-trans">${esc(w.trans)}</div>
+      <div class="wr-meta"><span class="${tagCls}">${s.text}</span>${w.memo ? `<span>${esc(w.memo)}</span>` : ''}</div></div>
+      ${w.held ? `<button class="btn ghost sm" data-id="${esc(w.id)}" onclick="releaseHeld(this.dataset.id)">戻す</button>` : ''}
+      <button class="icon-btn" data-id="${esc(w.id)}" aria-label="編集" onclick="openWordModal(this.dataset.id)">${ICON.edit(18)}</button>
+      <button class="icon-btn del" data-id="${esc(w.id)}" aria-label="削除" onclick="deleteWord(this.dataset.id)">${ICON.trash(18)}</button></div>`;
+  }).join('');
+  const more = list.length > wordsShown ? `<button class="btn jr-more" onclick="moreWords()">さらに表示（残り ${list.length - wordsShown} 件）</button>` : '';
+  document.getElementById('word-list').innerHTML = list.length ? rows + more
+    : `<div class="empty">${ICON.note(40, 1.5)}<p>${all.length ? '見つかりませんでした' : 'まだ項目がありません'}</p>${all.length ? '' : '<small>右上の「追加」か、取り込み・書き出しの画面で増やせます。</small>'}</div>`;
+}
+function releaseHeld(id) {
+  const words = loadWords();
+  const w = words.find(x => String(x.id) === String(id));
+  if (!w) return;
+  CK.Budget.release(w); w.updatedAt = Date.now();
+  saveWords(words);
+  toast('出題に戻しました');
+  if (document.getElementById('screen-words').classList.contains('active')) renderWords();
+  if (document.getElementById('screen-settings').classList.contains('active')) renderHeldList();
+}
+
+/* ---- 追加・編集（単語／コロケ） ---- */
+function setEditKind(kind) {
+  editKind = kind === 'colloc' ? 'colloc' : 'word';
+  document.querySelectorAll('#edit-kind .seg-item').forEach(b => { const on = b.dataset.kind === editKind; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  document.getElementById('fg-word').style.display = editKind === 'word' ? '' : 'none';
+  document.getElementById('fg-colloc').style.display = editKind === 'colloc' ? '' : 'none';
+  renderEditPreview();
+}
+function openWordModal(id) {
+  const w = id != null ? loadWords().find(x => String(x.id) === String(id)) : null;
+  editingWordId = w ? w.id : null;
+  document.getElementById('word-modal-title').textContent = w ? '項目を編集' : '項目を追加';
+  document.getElementById('word-in').value = w && w.kind !== 'colloc' ? w.word : '';
+  document.getElementById('phrase-in').value = w && w.kind === 'colloc' ? w.phrase : '';
+  document.getElementById('example-in').value = w && w.kind === 'colloc' ? (w.example || '') : '';
+  document.getElementById('head-in').value = w && w.kind === 'colloc' ? (w.head || '') : '';
+  document.getElementById('trans-in').value = w ? w.trans : '';
+  document.getElementById('memo-in').value = w ? (w.memo || '') : '';
+  // 編集では種類を変えない（学習の記録が種類ごとに分かれているため）
+  document.getElementById('edit-kind').style.display = w ? 'none' : '';
+  document.getElementById('save-more-btn').style.display = w ? 'none' : '';
+  setEditKind(w ? w.kind : (editKind || 'word'));
+  openModal('modal-word');
+  setTimeout(() => document.getElementById(editKind === 'colloc' ? 'phrase-in' : 'word-in').focus({ preventScroll: true }), 80);
+}
+/** 選んだ範囲を {{ }} で囲む（範囲が無ければ {{ }} を入れる） */
+function wrapBlank() {
+  const el = document.getElementById('phrase-in');
+  const a = el.selectionStart, b = el.selectionEnd, v = el.value;
+  el.value = v.slice(0, a) + '{{' + v.slice(a, b) + '}}' + v.slice(b);
+  el.focus(); el.setSelectionRange(a + 2, a + 2 + (b - a));
+  renderEditPreview();
+}
+function renderEditPreview() {
+  const box = document.getElementById('edit-preview');
+  if (!box) return;
+  if (editKind !== 'colloc') { box.innerHTML = ''; return; }
+  const phrase = document.getElementById('phrase-in').value;
+  const p = CK.Colloc.parse(phrase);
+  if (!phrase.trim()) { box.innerHTML = ''; return; }
+  if (!p.ok) { box.innerHTML = '<p class="form-hint warn">隠す部分がありません。隠したい語句を選んで「隠す」を押すか、{{ }} で囲んでください。</p>'; return; }
+  const item = { id: 0, deckId: 0, kind: 'colloc', phrase, trans: document.getElementById('trans-in').value.trim() || '（意味）', example: document.getElementById('example-in').value.trim(), head: document.getElementById('head-in').value.trim() };
+  const row = k => {
+    const q = CK.Colloc.build(item, k, { pool: [], format: 'input' });
+    const v = k === 'pick' ? `<span class="ja">${esc(q.trans)}</span> → ${esc(q.full)}`
+      : q.segs.map(s => s.blank ? '<span class="blank-slot">＿＿＿</span>' : esc(s.text)).join('') + (k === 'cloze' && !q.cloze ? ' <small class="ja">（例文に完成形が無いので、フレーズで出します）</small>' : '');
+    return `<div class="pv-row"><span class="pv-k">${CK.Colloc.KEY_LABEL[k]}</span><span class="pv-v">${v}</span></div>`;
+  };
+  box.innerHTML = `<div class="pv"><div class="pv-title">出題のプレビュー</div>${['recall', 'cloze', 'pick'].map(row).join('')}</div>`;
+}
+function saveWord(keepOpen) {
+  const trans = document.getElementById('trans-in').value.trim();
+  const memo = document.getElementById('memo-in').value.trim();
+  const words = loadWords();
+  const old = editingWordId != null ? words.find(x => String(x.id) === String(editingWordId)) : null;
+  let title = '';
+  if (editKind === 'colloc') {
+    const phrase = document.getElementById('phrase-in').value.trim();
+    const example = document.getElementById('example-in').value.trim();
+    const head = document.getElementById('head-in').value.trim();
+    if (!phrase || !trans) { toast('フレーズと意味は必須です'); return; }
+    if (!CK.Colloc.parse(phrase).ok) { toast('隠す部分を {{ }} で囲んでください'); return; }
+    title = CK.Colloc.parse(phrase).full;
+    if (old) { Object.assign(old, { phrase, trans, memo, updatedAt: Date.now() }); if (example) old.example = example; else delete old.example; if (head) old.head = head; else delete old.head; }
+    else words.push(makeItem(wordsDeckId, 'colloc', { phrase, trans, memo, example, head }));
+  } else {
+    const word = document.getElementById('word-in').value.trim();
+    if (!word || !trans) { toast('単語と意味は必須です'); return; }
+    title = word;
+    if (old) Object.assign(old, { word, trans, memo, updatedAt: Date.now() });
+    else words.push(makeItem(wordsDeckId, 'word', { word, trans, memo }));
+  }
+  saveWords(words);
+  if (keepOpen && !old) {      // 続けて入力する: 種類は残し、入力欄だけ空にする
+    ['word-in', 'phrase-in', 'example-in', 'head-in', 'trans-in', 'memo-in'].forEach(i => { document.getElementById(i).value = ''; });
+    renderEditPreview(); renderWords();
+    toast(`「${title}」を追加しました`);
+    document.getElementById(editKind === 'colloc' ? 'phrase-in' : 'word-in').focus({ preventScroll: true });
+    return;
+  }
+  closeModal('modal-word');
+  toast(old ? '更新しました' : '追加しました');
+  renderWords();
+}
+function deleteWord(id) {
+  const w = loadWords().find(x => String(x.id) === String(id));
+  if (!w) return;
+  confirm(`「${itemTitle(w)}」を削除しますか？`, 'この操作は取り消せません', () => {
+    saveWords(loadWords().filter(x => String(x.id) !== String(id)));
+    renderWords();
+  });
+}

@@ -1,10 +1,17 @@
-/* VocaAir Service Worker — オフライン動作 */
-const VERSION = 'va-shell-v1.11.0';
-const KEEP = [VERSION, 'va-photos-v2', 'va-runtime-v1'];
-const RUNTIME = 'va-runtime-v1';
-const V = '?v=1.11.0'; // index.html が指すファイル名と必ず同じにする（新旧のファイルが混ざらないように）
-const SHELL = ['./', 'index.html', 'styles.css' + V, 'app.js' + V, 'scenery.js' + V, 'scenery-data.js' + V, 'sync-core.js' + V, 'sync-firebase.js' + V, 'sync.js' + V, 'vendor/xlsx.full.min.js',
-  'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+/* CoroK Service Worker — オフライン動作
+   同じ origin（github.io）で VocaAir / Temper も動くので、キャッシュの掃除は 'corok-' で始まるものに限る */
+const VERSION = 'corok-shell-v1.12.1';
+const KEEP = [VERSION, 'corok-photos-v1', 'corok-runtime-v1'];
+const RUNTIME = 'corok-runtime-v1';
+const V = '?v=1.12.1'; // index.html が指すファイル名と必ず同じにする（新旧のファイルが混ざらないように）
+const SHELL = [
+  './', 'index.html', 'styles.css' + V, 'js/core/version.js' + V, 'js/core/io.js' + V, 'js/core/snapshot.js' + V, 'vendor/xlsx.full.min.js',
+  'vendor/ts-fsrs.umd.js' + V, 'js/core/colloc.js' + V, 'js/core/srs.js' + V, 'js/core/budget.js' + V, 'js/core/daily.js' + V, 'scenery-data.js' + V,
+  'scenery.js' + V, 'js/ui/kit.js' + V, 'js/legacy/app.js' + V, 'js/ui/home.js' + V, 'js/ui/session.js' + V, 'js/ui/arrival.js' + V,
+  'js/ui/journal.js' + V, 'js/ui/words.js' + V, 'js/ui/data.js' + V, 'js/ui/settings.js' + V, 'js/sync/sync-core.js' + V,
+  'js/sync/sync-firebase.js' + V, 'js/sync/sync.js' + V, 'js/ui/boot.js' + V, 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
+  'icons/icon-512.png'
+];
 const RUNTIME_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
@@ -17,10 +24,8 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (!KEEP.includes(k)) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.indexOf('corok-') === 0 && !KEEP.includes(k)) await caches.delete(k);
     await self.clients.claim();
-    // v1.8.0: 通知機能の廃止。残っている Push 購読があれば解除する
-    try { const sub = await self.registration.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {}
   })());
 });
 
@@ -43,7 +48,7 @@ self.addEventListener('fetch', e => {
         const c = await caches.open(VERSION); c.put('index.html', res.clone());
         return res;
       } catch (err) {
-        return (await caches.match('index.html')) || (await caches.match('./')) || Response.error();
+        const c = await caches.open(VERSION); return (await c.match('index.html')) || (await c.match('./')) || Response.error();
       }
     })());
     return;

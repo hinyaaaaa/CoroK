@@ -9,14 +9,16 @@
 (function () {
   'use strict';
 
-  const CONFIG_KEY = 'va-firebase-config';
-  const EMAIL_KEY = 'va-sync-email';
-  const META_PREFIX = 'va-sync-meta-';
+  const CONFIG_KEY = 'corok-firebase-config';
+  const EMAIL_KEY = 'corok-sync-email';
+  const META_PREFIX = 'corok-sync-meta-';
   // Temper が同じ端末・同じURL配下に保存している設定（あれば「同じ設定を使う」で引き継げる）
   const TEMPER_CONFIG_KEY = 'temper-firebase-config';
   const TEMPER_EMAIL_KEY = 'temper-sync-email';
 
   let engine = null;
+  let dailyWriter = null;   // cr_daily を書く関数（ログイン中だけ）
+  const DAILY_KEY = 'cr_daily_pending';
   let fb = null;
   let status = 'off'; // off | signedout | connecting | synced | offline | error:*
   let user = null;
@@ -96,9 +98,9 @@
   function onRemoteApplied(state, touched) {
     try {
       // LS を直接書く（saveDecks 等を通さない＝取り込んだ内容を送り返す動きを起こさない）
-      if (touched.has('decks')) LS.set('vq_decks', state.decks);
-      if (touched.has('words')) LS.set('vq_words', state.words);
-      if (touched.has('settings')) LS.set('vq_settings', state.settings);
+      if (touched.has('decks')) LS.set('cr_decks', state.decks);
+      if (touched.has('words')) LS.set('cr_words', state.words);
+      if (touched.has('settings')) LS.set('cr_settings', state.settings);
     } catch (e) {
       setStatus('error:storage');
       return;
@@ -116,6 +118,7 @@
 
   function stopEngine() {
     if (engine) { try { engine.stop(); } catch (e) { /* 止められなくても続ける */ } engine = null; }
+    dailyWriter = null;
   }
 
   async function init() {
@@ -123,16 +126,18 @@
     if (!cfg) { setStatus('off'); return; }
     setStatus('connecting');
     try {
-      fb = await window.VaSyncFirebase.loadFirebase(cfg);
+      fb = await window.CK.SyncFirebase.loadFirebase(cfg);
       fb.onAuthChanged((u) => {
         stopEngine();
         user = u || null;
         if (activeScreen() === 'settings') renderCard();
         if (!u) { setStatus('signedout'); return; }
         setStatus('connecting');
-        engine = window.VaSyncCore.createSyncEngine({
+        const backend = fb.makeBackend(u.uid);
+        dailyWriter = typeof backend.writeDaily === 'function' ? backend.writeDaily : null;
+        engine = window.CK.SyncCore.createSyncEngine({
           getState: () => ({ decks: loadDecks(), words: loadWords(), settings: loadSettings() }),
-          backend: fb.makeBackend(u.uid),
+          backend,
           metaStore: {
             get: () => { try { return JSON.parse(localStorage.getItem(META_PREFIX + u.uid) || 'null'); } catch (e) { return null; } },
             set: (m) => localStorage.setItem(META_PREFIX + u.uid, JSON.stringify(m)),
@@ -144,11 +149,12 @@
           onRemoteApplied,
         });
         engine.start();
+        flushDaily();
       });
       window.addEventListener('offline', () => { if (engine) setStatus('offline'); });
-      window.addEventListener('online', () => { if (engine) { setStatus('synced'); engine.flush(); } });
+      window.addEventListener('online', () => { if (engine) { setStatus('synced'); engine.flush(); flushDaily(); } });
     } catch (e) {
-      console.error('[VocaAir] sync init failed', e);
+      console.error('[CoroK] sync init failed', e);
       setStatus('error:load');
     }
   }
@@ -229,7 +235,7 @@
       setVerify(lines.join('\n'));
       toast(r.failed ? '一部送れませんでした。しばらくしてもう一度照合してください' : '照合しました');
     } catch (e) {
-      console.error('[VocaAir] verify failed', e);
+      console.error('[CoroK] verify failed', e);
       setVerify('照合できませんでした（' + (e && e.code ? e.code : e && e.message === 'not-ready' ? '準備中' : '通信エラー') + '）');
     } finally { busy = false; }
   }
@@ -245,29 +251,50 @@
       const t = readConfig(TEMPER_CONFIG_KEY);
       el.innerHTML = head
         + '<div class="row col"><textarea id="sync-config" class="field" rows="4" placeholder="Firebaseの構成（const firebaseConfig = {…}）を貼り付け"></textarea></div>'
-        + '<div class="row actions"><button class="link" onclick="VaSync.saveConfig()">同期を設定する</button>'
-        + (t ? '<button class="link" onclick="VaSync.useTemperConfig()">Temperと同じ設定を使う</button>' : '') + '</div>'
+        + '<div class="row actions"><button class="link" onclick="CK.Sync.saveConfig()">同期を設定する</button>'
+        + (t ? '<button class="link" onclick="CK.Sync.useTemperConfig()">Temperと同じ設定を使う</button>' : '') + '</div>'
         + '<p class="row-note">設定のしかたは SYNC_SETUP.md を見てください。Temperで設定済みなら、同じFirebaseを使えます。</p>';
       return;
     }
     if (user) {
       el.innerHTML = head
         + '<p class="row-note pre" id="sync-verify"></p>'
-        + '<div class="row actions"><button class="link" onclick="VaSync.syncNow()">いますぐ同期</button><button class="link" onclick="VaSync.verify()">全件を照合</button></div>'
-        + '<div class="row actions"><button class="link quiet" onclick="VaSync.signOut()">ログアウト</button><button class="link danger" onclick="VaSync.clearConfig()">同期をやめる</button></div>';
+        + '<div class="row actions"><button class="link" onclick="CK.Sync.syncNow()">いますぐ同期</button><button class="link" onclick="CK.Sync.verify()">全件を照合</button></div>'
+        + '<div class="row actions"><button class="link quiet" onclick="CK.Sync.signOut()">ログアウト</button><button class="link danger" onclick="CK.Sync.clearConfig()">同期をやめる</button></div>';
       return;
     }
     const email = lsGet(EMAIL_KEY) || lsGet(TEMPER_EMAIL_KEY) || '';
     el.innerHTML = head
       + '<div class="row col"><input id="sync-email" class="field" type="email" autocomplete="username" placeholder="メールアドレス" value="' + esc(email) + '">'
       + '<input id="sync-pw" class="field" type="password" autocomplete="current-password" placeholder="パスワード（6文字以上）"></div>'
-      + '<div class="row actions"><button class="link" onclick="VaSync.auth(\'in\')">ログイン</button><button class="link" onclick="VaSync.auth(\'up\')">新規登録</button>'
-      + '<button class="link danger" onclick="VaSync.clearConfig()">同期をやめる</button></div>'
+      + '<div class="row actions"><button class="link" onclick="CK.Sync.auth(\'in\')">ログイン</button><button class="link" onclick="CK.Sync.auth(\'up\')">新規登録</button>'
+      + '<button class="link danger" onclick="CK.Sync.clearConfig()">同期をやめる</button></div>'
       + '<p class="row-note">Temperと同じメールアドレス・パスワードで登録できます（ログインは別々に必要です）。</p>';
   }
 
-  window.VaSync = {
+  /* 1日の記録（cr_daily）。書くだけで、読まない。送れなかった分は端末に溜めて、次に送る */
+  const readPending = () => { try { const v = JSON.parse(localStorage.getItem(DAILY_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+  const writePending = (o) => { try { localStorage.setItem(DAILY_KEY, JSON.stringify(o)); } catch (e) { /* 溜められなくても続ける */ } };
+  const okRec = (r) => r && typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date);
+  async function flushDaily() {
+    if (!dailyWriter) return;
+    const p = readPending();
+    for (const date of Object.keys(p)) {
+      if (!okRec(p[date])) { delete p[date]; continue; }
+      try { await dailyWriter(p[date]); delete p[date]; } catch (e) { break; }
+    }
+    writePending(p);
+  }
+  function pushDaily(rec) {
+    if (!okRec(rec)) return;
+    const p = readPending(); p[rec.date] = rec; writePending(p);   // まず端末に置いてから送る（送れなくても失われない）
+    flushDaily();
+  }
+
+  window.CK = window.CK || {};
+  window.CK.Sync = {
     notifyLocalChange() { if (engine) engine.notifyLocalChange(); },
+    pushDaily,
     active() { return !!engine; },
     renderCard, saveConfig, useTemperConfig, auth, signOut, clearConfig, syncNow, verify,
     parseFirebaseConfig, // テスト用

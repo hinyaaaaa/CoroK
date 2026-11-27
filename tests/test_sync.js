@@ -1,6 +1,7 @@
-const core = require('/home/claude/VocaAir/sync-core.js');
+const path = require('path');
+const core = require(path.join(__dirname, '..', 'js', 'sync', 'sync-core.js'));
 const { makeCloud, makeDevice, wait } = require('./harness.js');
-const d = JSON.parse(require('fs').readFileSync('/home/claude/VocaAir/VocaAir_save_data.json', 'utf8'));
+const d = require('./fixture.js').sample();
 const used = new Set(d.words.map(w => String(w.id))), seen = new Set();
 for (const w of d.words) { const k = String(w.id); if (!seen.has(k)) { seen.add(k); continue; } let c, j = 1; do { c = Number(w.id) + 0.0005 * j; j++; } while (used.has(String(c))); used.add(String(c)); w.id = c; }
 let pass = 0, fail = 0;

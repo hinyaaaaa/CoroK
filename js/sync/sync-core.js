@@ -1,7 +1,7 @@
 /* ============================================================
    sync-core.js — 複数端末の同期エンジン（v1.9.0 新設）
    ------------------------------------------------------------
-   Temper の sync-core.js と同じ方式を、VocaAir のデータ（単語帳・単語・設定）向けに移植したもの。
+   Temper の sync-core.js と同じ方式を、CoroK のデータ（単語帳・単語・設定）向けに移植したもの。
    Firebase には依存しない純粋なロジックで、通信は「バックエンド」（sync-firebase.js）に任せる。
 
    方式:
@@ -309,5 +309,6 @@
 
   const api = { createSyncEngine, stableStringify, hashOf, ID_RE, MAX_JSON };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  root.VaSyncCore = api;
+  root.CK = root.CK || {};
+  root.CK.SyncCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
