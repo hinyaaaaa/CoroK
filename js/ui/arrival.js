@@ -43,14 +43,18 @@ function showResult() {
   showScreen('result');
   const root = document.getElementById('arrival');
   root.classList.remove('go'); root.classList.toggle('practice', !due);
-  document.getElementById('res-kicker').textContent = due ? '到着' : '練習をおえました';
+  const root0 = document.getElementById('arrival');
   document.getElementById('res-seal').innerHTML = due && arrived ? sealHtml(arrived.city, { size: 132, animate: true, date: fmtDate(now) }) : '';
   document.getElementById('res-place').innerHTML = cityHtml(arrived && due ? arrived.city : (deckKnown ? getCurrentDestination(qDeckId).city : ''));
   document.getElementById('res-coord').textContent = arrived && due ? coordLabel(arrived) : '';
-  document.getElementById('res-pct').textContent = pct + '%';
-  document.getElementById('res-line').textContent = `${total}問中 ${qOk}問正解`;
-  document.getElementById('res-msg').textContent = !due ? '自由に練習は、記録に残しません。' : qNg ? `間違えた ${qNg} 問は、次の旅の最初に出ます。` : '';
-  document.getElementById('res-review').textContent = due && deckKnown ? nextReviewText(qDeckId) : '';
+  // 正解率は、印が押されたあとに数え上がる。1問ごとの結果は、1つずつ丸が灯る
+  const pctEl = document.getElementById('res-pct');
+  pctEl.textContent = pct + '%';
+  countUp(pctEl, pct, 1000, due ? 1100 : 250);
+  const dots = document.getElementById('res-dots');
+  dots.innerHTML = qRes.slice(0, 40).map((r, i) => `<i class="${r === true ? 'ok' : 'ng'}" style="--i:${i}"></i>`).join('');
+  dots.setAttribute('aria-label', `${total}問中 ${qOk}問正解`);
+  document.querySelector('#arrival .leaf').classList.toggle('perfect', total > 0 && qNg === 0);
   document.getElementById('res-arrived-city').textContent = arrived ? arrived.city : '';
   document.getElementById('res-next-city').textContent = next ? next.city : '';
   document.getElementById('res-nextline').style.display = due && next ? '' : 'none';
@@ -66,4 +70,17 @@ function showResult() {
 
   if (arrived && due) showPlace(arrived);        // 背景が、目的地の景色へゆっくり切り替わる
   void root.offsetWidth; root.classList.add('go');
+}
+
+/** 数字を 0 から数え上げる（動きを減らす設定のときは、そのまま出す） */
+function countUp(el, to, ms, delay) {
+  if (reducedMotion() || !to) { el.textContent = to + '%'; return; }
+  el.textContent = '0%'; el.setAttribute('aria-label', to + '%');
+  const t0 = performance.now() + delay;
+  const step = now => {
+    const k = Math.max(0, Math.min(1, (now - t0) / ms)), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(to * e) + '%';
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }

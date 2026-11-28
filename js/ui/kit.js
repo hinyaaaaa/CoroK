@@ -135,7 +135,18 @@ function confirm(msg, sub, onOk, icon = 'trash', okLabel) {
 
 /* ---------- 画面の切り替え ---------- */
 const NAV = { home: 'nav-home', quiz: 'nav-home', result: 'nav-home', words: 'nav-home', journal: 'nav-journal', data: 'nav-data', settings: 'nav-settings' };
+const DEPTH = { home: 0, journal: 0, data: 0, settings: 0, words: 1, quiz: 1, result: 2 };
+/** タブの点を、いまの画面の位置へ滑らせる */
+function moveTabDot() {
+  const dot = document.getElementById('tab-dot'), bar = dot && dot.parentElement, cur = document.querySelector('.nav-item.active');
+  if (!dot || !cur || !bar.offsetWidth) return;
+  const b = bar.getBoundingClientRect(), r = cur.getBoundingClientRect();
+  dot.style.setProperty('--tx', Math.round(r.left - b.left + r.width / 2 - 6) + 'px');
+}
+window.addEventListener('resize', moveTabDot);
 function showScreen(id) {
+  const prev = document.body.dataset.screen;
+  document.body.dataset.dir = prev === id ? 'tab' : (DEPTH[id] === DEPTH[prev] ? 'tab' : DEPTH[id] > DEPTH[prev] ? 'fwd' : 'back');
   // 出題以外の画面に移る場合、正解後の自動送りタイマーが残っていたら破棄する（後で戻ったとき無関係なカードが1枚飛ばされるため）
   if (id !== 'quiz' && typeof qAdvanceTimer !== 'undefined' && qAdvanceTimer) { clearTimeout(qAdvanceTimer); qAdvanceTimer = null; }
   document.querySelectorAll('.overlay.sheet.open').forEach(o => closeModal(o.id));   // 画面を移るときは、開いているシートを閉じる
@@ -144,8 +155,10 @@ function showScreen(id) {
   document.getElementById('screen-' + id).classList.add('active');
   const nid = NAV[id]; if (nid) { const n = document.getElementById(nid); n.classList.add('active'); n.setAttribute('aria-current', 'page'); }
   document.body.dataset.screen = id;
+  if (id !== 'quiz') document.documentElement.style.setProperty('--travel', id === 'result' ? 1 : 0);   // 出題中だけ、背景が横へ流れる
+  moveTabDot();
   document.body.classList.toggle('focus', id === 'quiz' || id === 'result');
-  if (id === 'home') renderHome();
+  if (id === 'home') { renderHome(); const h = document.getElementById('home-hero'); h.classList.remove('enter'); void h.offsetWidth; h.classList.add('enter'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove('enter'), 2000); }
   if (id === 'data') initDataScreen();
   if (id === 'settings') initSettings();
   if (id === 'words') renderWords();

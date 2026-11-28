@@ -9,7 +9,7 @@ function updateProgress() {
   const sig = [n, qFromIdx, qToIdx, qMode].join(':');
   if (el.dataset.sig !== sig || (qIdx === 0 && !qAnswered && !el.dataset.fresh)) {
     el.dataset.sig = sig; el.dataset.fresh = '1';
-    el.innerHTML = `<div class="route-track">${'<i class="seg"></i>'.repeat(n)}<span class="route-runner" aria-hidden="true"></span></div><span class="route-count" id="q-prog-label"></span>`;
+    el.innerHTML = `<div class="route-track">${'<i class="seg"></i>'.repeat(n)}<span class="route-runner" aria-hidden="true"></span></div>`;
   }
   if (qIdx > 0) el.dataset.fresh = '';
   const segs = el.querySelectorAll('.route-track .seg');
@@ -18,7 +18,7 @@ function updateProgress() {
   const pct = n ? done / n * 100 : 0;
   const runner = el.querySelector('.route-runner');
   if (runner) runner.style.left = pct + '%';
-  document.getElementById('q-prog-label').textContent = Math.min(n, qIdx + 1) + ' / ' + n;
+  document.documentElement.style.setProperty('--travel', (pct / 100).toFixed(3));   // 背景が、進んだぶんだけ横へ流れる
   el.setAttribute('aria-valuenow', String(Math.round(pct)));
   el.setAttribute('aria-valuetext', `${n}問中 ${Math.min(n, qIdx + 1)}問目（正解 ${qOk}・不正解 ${qNg}）`);
 }
@@ -49,7 +49,8 @@ function buildAnswerUI(area, q) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'choice-btn choice-in';
-      btn.style.animationDelay = (i * 0.05) + 's';
+      btn.style.animationDelay = (0.12 + i * 0.07) + 's';
+      btn.addEventListener('pointerdown', e => { const r = btn.getBoundingClientRect(); btn.style.setProperty('--px', Math.round(e.clientX - r.left) + 'px'); btn.style.setProperty('--py', Math.round(e.clientY - r.top) + 'px'); });
       btn.dataset.key = String(i + 1);
       btn.dataset.value = opt;
       btn.innerHTML = `<span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-label ${langClass(opt)}">${esc(opt)}</span>`
@@ -91,19 +92,20 @@ function revealBlanks(q, correct) {
 
 /* ---------- 正誤のフィードバック ---------- */
 function renderFeedbackEmpty() { const f = document.getElementById('q-feedback'); f.className = 'feedback'; f.innerHTML = ''; }
-/* 正誤は、選択肢の色・印・空欄の中身で、もう伝わっている。ここには「それでも読む価値のあるもの」だけを出す:
-   入力式の正解、コロケの完成形と例文、次の復習までの日数。何も無ければ、何も出さない。 */
+/* 正誤は、選択肢の色・印・空欄に入る答えで伝わっている。文字で足すのは「入力式の正解」と「コロケの例文」だけ。 */
 function showFeedback(o) {
   const f = document.getElementById('q-feedback'), q = o.q;
-  const colloc = q.kind === 'colloc';
   const parts = [];
-  if (!o.ok && q.format !== 'choice') parts.push(`<div class="fb-ans"><span class="fb-k">正解</span><strong class="${langClass(q.display)}">${esc(q.display)}</strong></div>`);
-  if (colloc) parts.push(`<span class="fb-full">${esc(q.full)}</span>`);
-  if (colloc && !o.ok && q.example) parts.push(`<span class="fb-example">${esc(q.example)}</span>`);
-  if (o.ok && o.interval) parts.push(`<span class="fb-next">次回 ${o.interval}日後</span>`);
+  if (!o.ok && q.format !== 'choice' && q.kind !== 'colloc') parts.push(`<div class="fb-ans"><strong class="${langClass(q.display)}">${esc(q.display)}</strong></div>`);
+  if (!o.ok && q.kind === 'colloc' && q.example) parts.push(`<span class="fb-example">${esc(q.example)}</span>`);
   if (!parts.length) { f.className = 'feedback'; f.innerHTML = ''; return; }
   f.className = 'feedback ' + (o.ok ? 'ok' : 'ng');
   f.innerHTML = parts.join('');
+}
+/** 次の札へ行く直前、いまの札と答えの領域が左へ抜ける */
+function leaveCardAnim() {
+  document.getElementById('q-card').classList.add('card-out');
+  document.getElementById('q-answer-area').classList.add('card-out');
 }
 
 /* ---------- 正誤の印・音の動き ---------- */
@@ -113,7 +115,7 @@ function resetStamp() {
   stamp.style.animation = 'none';
   document.getElementById('stampSvgInner').innerHTML = '';
   const card = document.getElementById('q-card');
-  card.classList.remove('card-enter', 'screen-shake');
+  card.classList.remove('card-enter', 'screen-shake', 'card-out');
   void card.offsetWidth; // 強制的に再描画して、カードごとに動きをやり直す
   card.classList.add('card-enter');
 }

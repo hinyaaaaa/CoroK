@@ -69,7 +69,7 @@ with sync_playwright() as p:
 
     # 1. ホーム: 今日の旅程
     home = pg.inner_text('#home-today')
-    ok('6' in home and '分' in home, 'ホーム: 今日の旅程（6問・約◯分）', home.replace('\n', ' '))
+    ok('6' in home and pg.evaluate("document.querySelectorAll('#home-today .dots i').length") == 6, 'ホーム: 今日の旅程（6問＝印が6つ）', home.replace('\n', ' '))
     pg.evaluate("openDeckSheet()"); pg.wait_for_timeout(450)
     row = pg.inner_text('.deck-row')
     ok('11 項目' in row and 'コロケ 6' in row and '復習 2' in row, 'ホーム: 項目数・コロケ数・復習待ち', row.replace('\n', ' '))
@@ -81,7 +81,7 @@ with sync_playwright() as p:
     board = pg.inner_text('#board-pass')
     hero = pg.inner_text('#home-hero')
     ok('今日の旅程' in board and '自由に練習' in board and '4択' in board and '項目を管理する' in board, 'ボード: 出題・答え方・管理の入口だけ（内訳はホームの乗車券）', board.replace('\n', ' ')[:200])
-    ok('復習 2' in hero and '新しく 4' in hero, 'ホームの乗車券: 復習2・新規4の内訳', hero.replace('\n', ' ')[:200])
+    ok(pg.evaluate("document.querySelectorAll('#home-today .dots i.review').length") == 2 and pg.evaluate("document.querySelectorAll('#home-today .dots i.new').length") == 4, 'ホームの乗車券: 復習2・新規4を印の並びで示す', hero.replace('\n', ' ')[:200])
     plan = pg.evaluate("planFor(1)")
     ok(len(plan['cards']) == 6 and len({c['itemId'] for c in plan['cards']}) == 6, '旅程: 6問・同じ項目の別種類なし')
     ok(plan['estMinutes'] >= 1, '旅程: 想定時間', plan['estMinutes'])
@@ -93,7 +93,7 @@ with sync_playwright() as p:
     for _ in range(6):
         q = answer_current(pg, True); seen.append((q['kind'], q['key']))
         fb = pg.inner_text('#q-feedback')
-        ok('次回' in fb, f"正解のあと: 次回までの日数 {q['kind']}/{q['key']}", fb.replace('\n', ' '))
+        ok(pg.evaluate("document.getElementById('stampEl').className.includes('correct')"), f"正解の印 {q['kind']}/{q['key']}", fb.replace('\n', ' '))
         pg.wait_for_timeout(700)
         if pg.evaluate("document.getElementById('screen-result').classList.contains('active')"): break
         pg.wait_for_timeout(1900)
@@ -117,6 +117,7 @@ with sync_playwright() as p:
     jr = ls('cr_journal')
     ok(jr and jr[-1]['n'] == 6 and jr[-1]['city'], '旅の手帳に1件', jr and jr[-1])
     res_txt = pg.inner_text('#screen-result')
+    pg.wait_for_timeout(2400); res_txt = pg.inner_text('#screen-result')   # 正解率は、印が押されたあとに数え上がる
     ok('100%' in res_txt, '結果画面: 100%', res_txt.replace('\n', ' ')[:120])
     ok(pg.evaluate("!!document.querySelector('#res-seal .seal-city') && qFromIdx >= 0 && qToIdx >= 0 && qFromIdx !== qToIdx"), '到着: 出発地と目的地が違い、朱印が出る')
     ok(jr[-1].get('from') and jr[-1]['from'] != jr[-1]['city'], '手帳に「どこから」が残る', jr[-1])
@@ -137,7 +138,7 @@ with sync_playwright() as p:
     first = pg.evaluate("({id:qCards[0].itemId,key:qCards[0].key})")
     q = answer_current(pg, False, 'choice'); fmts.add(q['format'])
     ok(pg.evaluate("!!document.querySelector('.choice-btn.correct') && !!document.querySelector('.choice-btn.wrong')"), '誤答の表示（正解の選択肢と、選んだ選択肢に色がつく）')
-    ok(pg.evaluate("document.getElementById('q-feedback').className.includes('ng')") == (q['kind'] == 'colloc'), '誤答の補足: コロケだけ完成形を出す', pg.inner_text('#q-feedback').replace('\n', ' '))
+    ok(pg.evaluate("document.getElementById('stampEl').className.includes('wrong')"), '誤答の印')
     wrong = next(w for w in ls('cr_words') if w['id'] == first['id'])
     sk = wrong['srs'][first['key']]
     ok(sk.get('retry') == 1 and sk['miss'] >= 1 and sk['due'] <= int(time.time() * 1000), '誤答: retry=1・期限=いま・miss 加算', sk)
@@ -210,7 +211,7 @@ with sync_playwright() as p:
 
     # 12. 旅の手帳・ナビ
     pg.click('#nav-journal'); pg.wait_for_timeout(300)
-    ok('6問中 6問正解' in pg.inner_text('#journal-list'), '旅の手帳に今日の旅', pg.inner_text('#journal-list').replace('\n', ' ')[:100])
+    ok(pg.evaluate("document.querySelectorAll('#journal-list .jr-entry .dots i.ok').length") >= 6, '旅の手帳に今日の旅（正解の丸が6）', pg.inner_text('#journal-list').replace('\n', ' ')[:100])
 
     # 13. 自由に練習は記録しない
     pg.evaluate("setDeckOpt(1,'optMode','random');setDeckOpt(1,'optRand',5)")

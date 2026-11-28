@@ -8,6 +8,11 @@ const currentStreak = () => {
   return st.count && (st.last === key || st.last === CK.Daily.prevDay(key)) ? st.count : 0;
 };
 
+/** 1問が1つの丸。正解は墨、不正解は朱の輪 */
+function journalDots(e) {
+  const n = Math.min(e.n || 0, 30), ok = Math.min(e.ok || 0, n);
+  return `<div class="dots mini" role="img" aria-label="${e.n}問中 ${e.ok}問正解">${Array.from({ length: n }, (_, i) => `<i class="${i < ok ? 'ok' : 'ng'}"></i>`).join('')}</div>`;
+}
 function renderJournal(more) {
   const list = document.getElementById('journal-list'); if (!list) return;
   if (!more) journalShown = 30;
@@ -27,12 +32,13 @@ function renderJournal(more) {
   shown.forEach((e, i) => {
     const d = new Date(e.t), m = d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
     if (m !== month) { month = m; html += `<h2 class="jr-month">${m}</h2>`; }
-    html += `<article class="jr-entry${i % 2 ? ' alt' : ''}"><div class="jr-frame"><div class="jr-photo" data-idx="${Number(e.idx)}" style="background-image:${CK.Scenery.gradientFor(e.city || '')}"></div></div>`
+    html += `<article class="jr-entry${i % 2 ? ' alt' : ''}" style="--i:${Math.min(i, 9)}"><div class="jr-frame"><div class="jr-photo" data-idx="${Number(e.idx)}" style="background-image:${CK.Scenery.gradientFor(e.city || '')}"></div></div>`
       + `<div class="jr-main"><div class="jr-city">${cityHtml(e.city)}</div>`
-      + `<div class="jr-meta">${fmtMD(e.t)}　${e.n}問中 ${e.ok}問正解${multiDeck && e.deck ? `<br>${esc(e.deck)}` : ''}</div></div>`
+      + `<div class="jr-meta">${fmtMD(e.t)}${multiDeck && e.deck ? `　${esc(e.deck)}` : ''}</div>${journalDots(e)}</div>`
       + sealHtml(e.city || '', { size: 72 }) + `</article>`;
   });
   if (all.length > shown.length) html += `<button class="btn jr-more" onclick="renderJournal(true)">さらに表示（残り ${all.length - shown.length} 件）</button>`;
+  list.classList.toggle('jr-anim', !more);
   list.innerHTML = html;
   list.querySelectorAll('.jr-photo').forEach(el => {
     CK.Scenery.thumb(Number(el.dataset.idx)).then(u => { if (u) { _jrBlobs.push(u); el.style.backgroundImage = `url("${u}")`; } }).catch(() => { /* 写真が無くても、朱印と文字で足りる */ });

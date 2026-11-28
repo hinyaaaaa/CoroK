@@ -350,6 +350,7 @@ function loadCard() {
 
   const area = document.getElementById('q-answer-area');
   area.innerHTML = '';
+  area.classList.remove('card-out');
   area.classList.add('locked'); // 表示直後は誤タップを受け付けない
   { const seq = qCardSeq; setTimeout(() => { if (seq === qCardSeq) area.classList.remove('locked'); }, Q_LOCK_MS); }
   qCardFormat = q.format;
@@ -371,6 +372,7 @@ function selectChoice(btn, value) {
     if (judgeQ(q, b.dataset.value)) b.classList.add('correct');
     else if (b === btn) b.classList.add('wrong');
   });
+  if (!correct) { const ok = document.querySelector('#q-answer-area .choice-btn.correct'); if (ok) ok.classList.add('late'); }   // 間違えたときは、正解が少し遅れて浮かぶ
   handleAnswered(correct);
 }
 
@@ -408,6 +410,7 @@ function handleAnswered(correct) {
   const scheduleAdvance = (delay) => {
     if (qAdvanceTimer) clearTimeout(qAdvanceTimer);
     const seq = qCardSeq;
+    if (!reducedMotion() && delay > 300) setTimeout(() => { if (seq === qCardSeq && qAnswered) leaveCardAnim(); }, delay - 230);   // 次へ行く直前に、札が左へ抜ける
     qAdvanceTimer = setTimeout(() => {
       qAdvanceTimer = null;
       if (document.hidden) { nextBtn.style.display = ''; return; }
