@@ -31,7 +31,7 @@ function renderWords() {
   all.forEach(w => { if (w.kind === 'colloc') cnt.colloc++; else cnt.word++; const k = st.get(w).key; if (k === 'due') cnt.due++; if (k === 'held') cnt.held++; });
   const FILTERS = [['all', 'すべて'], ['word', '単語'], ['colloc', 'コロケ'], ['due', '復習待ち'], ['held', '保留中']];
   document.getElementById('word-filters').innerHTML = FILTERS.filter(([k]) => k === 'all' || cnt[k] > 0 || wordsFilter === k)
-    .map(([k, label]) => `<button class="chip" aria-pressed="${wordsFilter === k}" onclick="setWordsFilter('${k}')">${label}<span class="n">${cnt[k]}</span></button>`).join('');
+    .map(([k, label]) => `<button class="chip" aria-pressed="${wordsFilter === k}" onclick="setWordsFilter('${k}')">${label}${(k === 'due' || k === 'held') ? `<span class="n">${cnt[k]}</span>` : ''}</button>`).join('');
 
   const q = normalizeKey(document.getElementById('word-search').value);
   const hay = w => (w.kind === 'colloc' ? [w.phrase, w.trans, w.example, w.head, w.memo] : [w.word, w.trans, w.memo]).filter(Boolean).join(' ');
@@ -45,13 +45,12 @@ function renderWords() {
     const title = isC ? CK.Colloc.parse(w.phrase).parts.map(p => p.blank ? `<mark class="wr-blank">${esc(p.text)}</mark>` : esc(p.text)).join('') : esc(w.word);
     const bad = isC && !CK.Colloc.isValid(w) ? '<span class="wr-flag">空欄なし</span>' : '';
     const s = st.get(w);
-    const tagCls = s.key === 'due' ? 'tag due' : s.key === 'held' ? 'tag due' : s.key === 'later' ? 'tag ok' : 'tag';
-    return `<div class="word-row${w.held ? ' held' : ''}"><div class="wr-main"><div class="wr-word ${isC || isLatin(w.word) ? 'lat' : 'ja'}">${isC ? '<span class="wr-kind">コロケ</span>' : ''}${title}${bad}</div>
-      <div class="wr-trans">${esc(w.trans)}</div>
-      <div class="wr-meta"><span class="${tagCls}">${s.text}</span>${w.memo ? `<span>${esc(w.memo)}</span>` : ''}</div></div>
-      ${w.held ? `<button class="btn ghost sm" data-id="${esc(w.id)}" onclick="releaseHeld(this.dataset.id)">戻す</button>` : ''}
-      <button class="icon-btn" data-id="${esc(w.id)}" aria-label="編集" onclick="openWordModal(this.dataset.id)">${ICON.edit(18)}</button>
-      <button class="icon-btn del" data-id="${esc(w.id)}" aria-label="削除" onclick="deleteWord(this.dataset.id)">${ICON.trash(18)}</button></div>`;
+    // 行に出す状態は「いま手を付けるべきもの」だけ（復習待ち・保留中）。「未学習」「次回◯日後」は、編集の画面を開けば足りる
+    const state = s.key === 'due' ? '<span class="wr-state due">復習待ち</span>' : s.key === 'held' ? '<span class="wr-state held">保留中</span>' : '';
+    const id = esc(w.id);
+    return `<div class="word-row${w.held ? ' held' : ''}" role="button" tabindex="0" data-id="${id}" onclick="openWordModal(this.dataset.id)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openWordModal(this.dataset.id)}">`
+      + `<div class="wr-main"><div class="wr-word ${isC || isLatin(w.word) ? 'lat' : 'ja'}">${title}${bad}</div><div class="wr-trans">${esc(w.trans)}</div></div>${state}`
+      + (w.held ? `<button class="btn ghost sm" data-id="${id}" onclick="event.stopPropagation();releaseHeld(this.dataset.id)">戻す</button>` : '') + `</div>`;
   }).join('');
   const more = list.length > wordsShown ? `<button class="btn jr-more" onclick="moreWords()">さらに表示（残り ${list.length - wordsShown} 件）</button>` : '';
   document.getElementById('word-list').innerHTML = list.length ? rows + more
@@ -74,6 +73,8 @@ function setEditKind(kind) {
   document.querySelectorAll('#edit-kind .seg-item').forEach(b => { const on = b.dataset.kind === editKind; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   document.getElementById('fg-word').style.display = editKind === 'word' ? '' : 'none';
   document.getElementById('fg-colloc').style.display = editKind === 'colloc' ? '' : 'none';
+  document.getElementById('fg-colloc-opt').style.display = editKind === 'colloc' ? '' : 'none';
+  document.getElementById('opt-more-label').textContent = editKind === 'colloc' ? '例文・見出し語・メモ' : 'メモ';
   renderEditPreview();
 }
 function openWordModal(id) {
@@ -89,7 +90,9 @@ function openWordModal(id) {
   // 編集では種類を変えない（学習の記録が種類ごとに分かれているため）
   document.getElementById('edit-kind').style.display = w ? 'none' : '';
   document.getElementById('save-more-btn').style.display = w ? 'none' : '';
+  document.getElementById('word-delete-btn').style.display = w ? '' : 'none';
   setEditKind(w ? w.kind : (editKind || 'word'));
+  document.getElementById('opt-more').open = !!(w && (w.memo || w.example || w.head));   // 入っているものがあれば、開いて見せる
   openModal('modal-word');
   setTimeout(() => document.getElementById(editKind === 'colloc' ? 'phrase-in' : 'word-in').focus({ preventScroll: true }), 80);
 }
@@ -151,6 +154,10 @@ function saveWord(keepOpen) {
   closeModal('modal-word');
   toast(old ? '更新しました' : '追加しました');
   renderWords();
+}
+/** 編集のシートの「削除」。行ごとの削除ボタンはやめた（隣の編集ボタンと押し間違えやすいため） */
+function deleteEditingWord() {
+  const id = editingWordId; closeModal('modal-word'); if (id != null) deleteWord(id);
 }
 function deleteWord(id) {
   const w = loadWords().find(x => String(x.id) === String(id));

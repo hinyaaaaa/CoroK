@@ -30,7 +30,6 @@ function showResult() {
   const arrived = deckKnown ? CK.Scenery.place(due && qToIdx >= 0 ? qToIdx : getDeckDest(qDeckId).current) : null;
   const from = deckKnown ? CK.Scenery.place(qFromIdx >= 0 ? qFromIdx : getDeckDest(qDeckId).current) : null;
   const next = deckKnown ? getNextDestination(qDeckId) : null;
-  const t = loadToday();
 
   if (due && deckKnown) {
     // 旅の手帳: 到着した場所と、その旅で学んだ量を残す（端末内のみ）
@@ -49,12 +48,8 @@ function showResult() {
   document.getElementById('res-place').innerHTML = cityHtml(arrived && due ? arrived.city : (deckKnown ? getCurrentDestination(qDeckId).city : ''));
   document.getElementById('res-coord').textContent = arrived && due ? coordLabel(arrived) : '';
   document.getElementById('res-pct').textContent = pct + '%';
-  document.getElementById('res-ok').textContent = qOk;
-  document.getElementById('res-ng').textContent = qNg;
-  const avg = qIntervals.length ? Math.round(qIntervals.reduce((s, n) => s + n, 0) / qIntervals.length) : 0;
-  document.getElementById('res-interval').textContent = due && avg ? avg + '日' : '—';
-  document.getElementById('res-msg').textContent = (pct >= 80 ? 'よくできました。' : 'おつかれさまでした。') + (qNg ? `間違えた ${qNg} 問は、次に出発したとき最初に出ます。` : '')
-    + (due ? `今日はここまでで ${t.studied} 問（新しく ${t.newLearned}）学びました。` : '（自由に練習は、記録に残しません）');
+  document.getElementById('res-line').textContent = `${total}問中 ${qOk}問正解`;
+  document.getElementById('res-msg').textContent = !due ? '自由に練習は、記録に残しません。' : qNg ? `間違えた ${qNg} 問は、次の旅の最初に出ます。` : '';
   document.getElementById('res-review').textContent = due && deckKnown ? nextReviewText(qDeckId) : '';
   document.getElementById('res-arrived-city').textContent = arrived ? arrived.city : '';
   document.getElementById('res-next-city').textContent = next ? next.city : '';

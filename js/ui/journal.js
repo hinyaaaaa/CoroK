@@ -14,7 +14,7 @@ function renderJournal(more) {
   const all = (LS.get(LS_JOURNAL) || []).slice().reverse();
   const t = loadToday(), streak = currentStreak();
   const places = new Set(all.map(e => e.idx)).size;
-  document.getElementById('journal-sum').textContent = all.length ? `これまでの旅 ${all.length}回。行った場所の朱印が、ここに残ります。` : '行った場所の朱印が、ここに残ります。';
+  const multiDeck = new Set(all.map(e => e.deck || '')).size > 1;   // 単語帳が1つなら、毎回書いても情報にならない
   document.getElementById('journal-tiles').innerHTML =
     `<span>今日<b>${t.studied}</b>問</span><span>連続<b>${streak}</b>日</span><span>訪れた場所<b>${places}</b>か所</span>`;
   _jrBlobs.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) { /* 解放できなくても続ける */ } }); _jrBlobs = [];
@@ -28,8 +28,8 @@ function renderJournal(more) {
     const d = new Date(e.t), m = d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
     if (m !== month) { month = m; html += `<h2 class="jr-month">${m}</h2>`; }
     html += `<article class="jr-entry${i % 2 ? ' alt' : ''}"><div class="jr-frame"><div class="jr-photo" data-idx="${Number(e.idx)}" style="background-image:${CK.Scenery.gradientFor(e.city || '')}"></div></div>`
-      + `<div class="jr-main"><div class="jr-city">${cityHtml(e.city)}</div><div class="jr-coord">${esc(e.coord || '')}</div>`
-      + `<div class="jr-meta">${fmtMD(e.t)} ${fmtHM(e.t)}<br>${e.n}問（正解 ${e.ok}${e.fresh ? `・新しく ${e.fresh}` : ''}）<br>${esc(e.deck)}${e.from ? `<br>${esc(e.from)} から` : ''}</div></div>`
+      + `<div class="jr-main"><div class="jr-city">${cityHtml(e.city)}</div>`
+      + `<div class="jr-meta">${fmtMD(e.t)}　${e.n}問中 ${e.ok}問正解${multiDeck && e.deck ? `<br>${esc(e.deck)}` : ''}</div></div>`
       + sealHtml(e.city || '', { size: 72 }) + `</article>`;
   });
   if (all.length > shown.length) html += `<button class="btn jr-more" onclick="renderJournal(true)">さらに表示（残り ${all.length - shown.length} 件）</button>`;

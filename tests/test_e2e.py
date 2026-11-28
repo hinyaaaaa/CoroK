@@ -79,7 +79,9 @@ with sync_playwright() as p:
     # 2. 旅程の中身（復習2語が先に入り、同じ項目の別種類は出ない）
     pg.evaluate("openBoarding(1)"); pg.wait_for_timeout(400)
     board = pg.inner_text('#board-pass')
-    ok('今日の旅程' in board and '復習 2' in board and '新しく覚える 4' in board, 'ボード: 復習2・新規4の内訳', board.replace('\n', ' ')[:200])
+    hero = pg.inner_text('#home-hero')
+    ok('今日の旅程' in board and '自由に練習' in board and '4択' in board and '項目を管理する' in board, 'ボード: 出題・答え方・管理の入口だけ（内訳はホームの乗車券）', board.replace('\n', ' ')[:200])
+    ok('復習 2' in hero and '新しく 4' in hero, 'ホームの乗車券: 復習2・新規4の内訳', hero.replace('\n', ' ')[:200])
     plan = pg.evaluate("planFor(1)")
     ok(len(plan['cards']) == 6 and len({c['itemId'] for c in plan['cards']}) == 6, '旅程: 6問・同じ項目の別種類なし')
     ok(plan['estMinutes'] >= 1, '旅程: 想定時間', plan['estMinutes'])
@@ -91,7 +93,7 @@ with sync_playwright() as p:
     for _ in range(6):
         q = answer_current(pg, True); seen.append((q['kind'], q['key']))
         fb = pg.inner_text('#q-feedback')
-        ok('正解' in fb, f"正解の表示 {q['kind']}/{q['key']}", fb.replace('\n', ' '))
+        ok('次回' in fb, f"正解のあと: 次回までの日数 {q['kind']}/{q['key']}", fb.replace('\n', ' '))
         pg.wait_for_timeout(700)
         if pg.evaluate("document.getElementById('screen-result').classList.contains('active')"): break
         pg.wait_for_timeout(1900)
@@ -134,7 +136,8 @@ with sync_playwright() as p:
     fmts = set()
     first = pg.evaluate("({id:qCards[0].itemId,key:qCards[0].key})")
     q = answer_current(pg, False, 'choice'); fmts.add(q['format'])
-    ok('不正解' in pg.inner_text('#q-feedback') and '正解：' in pg.inner_text('#q-feedback'), '誤答の表示（正解を見せる）', pg.inner_text('#q-feedback').replace('\n', ' '))
+    ok(pg.evaluate("!!document.querySelector('.choice-btn.correct') && !!document.querySelector('.choice-btn.wrong')"), '誤答の表示（正解の選択肢と、選んだ選択肢に色がつく）')
+    ok(pg.evaluate("document.getElementById('q-feedback').className.includes('ng')") == (q['kind'] == 'colloc'), '誤答の補足: コロケだけ完成形を出す', pg.inner_text('#q-feedback').replace('\n', ' '))
     wrong = next(w for w in ls('cr_words') if w['id'] == first['id'])
     sk = wrong['srs'][first['key']]
     ok(sk.get('retry') == 1 and sk['miss'] >= 1 and sk['due'] <= int(time.time() * 1000), '誤答: retry=1・期限=いま・miss 加算', sk)
@@ -153,7 +156,7 @@ with sync_playwright() as p:
 
     # 8. 編集画面: コロケの追加・プレビュー・検証
     pg.evaluate("openWords(1)"); pg.wait_for_timeout(300)
-    ok('コロケ' in pg.inner_text('#word-list') and 'make' in pg.inner_text('#word-list'), '管理画面: 単語とコロケが並ぶ')
+    ok(pg.evaluate("document.querySelectorAll('#word-list .wr-blank').length > 0") and 'make' in pg.inner_text('#word-list') and pg.evaluate("document.querySelectorAll('#word-list .icon-btn').length === 0"), '管理画面: 単語とコロケが並ぶ（行ごとの編集・削除ボタンは無い）')
     pg.evaluate("openWordModal()")
     pg.wait_for_timeout(300)
     pg.click('#edit-kind [data-kind=colloc]')
@@ -161,7 +164,7 @@ with sync_playwright() as p:
     ok('隠す部分がありません' in pg.inner_text('#edit-preview'), '空欄なしは警告')
     pg.evaluate("document.getElementById('phrase-in').setSelectionRange(0,4)"); pg.click('#fg-colloc .phrase-row button'); pg.wait_for_timeout(100)
     ok(pg.input_value('#phrase-in') == '{{take}} a break' and '出題のプレビュー' in pg.inner_text('#edit-preview'), '「隠す」で {{ }} を付け、プレビューが出る', pg.input_value('#phrase-in'))
-    pg.fill('#example-in', 'I take a break at noon.'); pg.wait_for_timeout(100)
+    pg.evaluate("document.getElementById('opt-more').open=true"); pg.fill('#example-in', 'I take a break at noon.'); pg.wait_for_timeout(100)
     ok('I ' in pg.inner_text('#edit-preview'), '例文からの空欄がプレビューに出る', pg.inner_text('#edit-preview').replace('\n', ' ')[:160])
     pg.click('#modal-word .btn.primary'); pg.wait_for_timeout(300)
     added = [w for w in ls('cr_words') if w.get('phrase') == '{{take}} a break']
@@ -203,11 +206,11 @@ with sync_playwright() as p:
     pg.select_option('#ls-sessionSize', '10'); pg.wait_for_timeout(200)
     ok(ls('cr_settings')['sessionSize'] == 10, '設定: 1回の問題数を保存')
     ok(pg.evaluate("planFor(1).sessionSize") == 10, '設定が旅程に反映')
-    pg.select_option('#ls-retention', '0.95'); ok(ls('cr_settings')['retention'] == 0.95, '設定: 目標の記憶率')
+    pg.evaluate("document.getElementById('learn-more').open=true"); pg.select_option('#ls-retention', '0.95'); ok(ls('cr_settings')['retention'] == 0.95, '設定: 目標の記憶率')
 
     # 12. 旅の手帳・ナビ
     pg.click('#nav-journal'); pg.wait_for_timeout(300)
-    ok('英語テスト' in pg.inner_text('#journal-list') and '6問' in pg.inner_text('#journal-list'), '旅の手帳に今日の旅', pg.inner_text('#journal-list').replace('\n', ' ')[:100])
+    ok('6問中 6問正解' in pg.inner_text('#journal-list'), '旅の手帳に今日の旅', pg.inner_text('#journal-list').replace('\n', ' ')[:100])
 
     # 13. 自由に練習は記録しない
     pg.evaluate("setDeckOpt(1,'optMode','random');setDeckOpt(1,'optRand',5)")

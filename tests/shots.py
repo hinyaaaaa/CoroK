@@ -39,7 +39,7 @@ def photo(pg):
 with sync_playwright() as p:
     b = p.chromium.launch()
     for W, H, tag in [(390, 844, 'm'), (768, 1024, 't')]:
-        ctx = b.new_context(viewport={'width': W, 'height': H}, device_scale_factor=2, service_workers='block')
+        ctx = b.new_context(viewport={'width': W, 'height': H}, device_scale_factor=2, service_workers='block', has_touch=(W < 600), is_mobile=(W < 600))
         pg = ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)[:200]))
         def route(r):
@@ -84,7 +84,7 @@ with sync_playwright() as p:
         pg.evaluate("clearSession();qCards.slice(0,0);showResult()"); pg.wait_for_timeout(2600); photo(pg); pg.wait_for_timeout(300); shot('6-arrival')
         pg.evaluate("showScreen('journal')"); pg.wait_for_timeout(600); shot('7-journal')
         pg.evaluate("openWords(1)"); pg.wait_for_timeout(500); shot('8-words')
-        pg.evaluate("openWordModal()"); pg.wait_for_timeout(400); pg.evaluate("setEditKind('colloc')"); pg.fill('#phrase-in', '{{make}} a decision'); pg.fill('#example-in', 'She had to make a decision quickly.'); pg.fill('#trans-in', '決断する'); pg.wait_for_timeout(400); shot('9-editor'); pg.evaluate("closeModal('modal-word')")
+        pg.evaluate("openWordModal()"); pg.wait_for_timeout(400); pg.evaluate("setEditKind('colloc')"); pg.fill('#phrase-in', '{{make}} a decision'); pg.evaluate("document.getElementById('opt-more').open=true"); pg.fill('#example-in', 'She had to make a decision quickly.'); pg.fill('#trans-in', '決断する'); pg.wait_for_timeout(400); shot('9-editor'); pg.evaluate("closeModal('modal-word')")
         pg.evaluate("showScreen('data')"); pg.wait_for_timeout(500); shot('10-data')
         pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(500); shot('11-settings')
         print(tag, 'errors:', errs)

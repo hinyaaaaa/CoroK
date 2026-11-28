@@ -15,18 +15,25 @@ function initSettings() {
 const LEARN_OPTS = [
   { key: 'sessionSize', label: '1回の問題数', vals: [10, 15, 20, 30, 50], fmt: v => v + '問' },
   { key: 'newCardsPerDay', label: '1日の新規', vals: [5, 10, 20, 30, 50], fmt: v => v + '件' },
+];
+/* ふだん触らないもの。「くわしい設定」にたたむ */
+const LEARN_OPTS_MORE = [
   { key: 'reviewMax', label: '1日の復習の上限', vals: [50, 100, 200, 400, 1000], fmt: v => v + '件' },
   { key: 'retention', label: '目標の記憶率', vals: [0.8, 0.85, 0.9, 0.95], fmt: v => Math.round(v * 100) + '%' },
   { key: 'leechLimit', label: '保留にする不正解の回数', vals: [4, 6, 8, 12], fmt: v => v + '回' },
 ];
+function learnRow(o, L) {
+  const cur = L[o.key];
+  const vals = o.vals.includes(cur) ? o.vals : o.vals.concat([cur]).sort((a, b) => a - b);
+  return `<div class="row"><label class="row-l" for="ls-${o.key}">${o.label}</label><select id="ls-${o.key}" class="sel" onchange="setLearnSetting('${o.key}', this.value)">${vals.map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${o.fmt(v)}</option>`).join('')}</select></div>`;
+}
 function renderLearnSettings() {
   const el = document.getElementById('learn-settings'); if (!el) return;
   const L = learnLimits(), hold = holdOnWrong();
-  el.innerHTML = LEARN_OPTS.map(o => {
-    const cur = L[o.key];
-    const vals = o.vals.includes(cur) ? o.vals : o.vals.concat([cur]).sort((a, b) => a - b);
-    return `<div class="row"><label class="row-l" for="ls-${o.key}">${o.label}</label><select id="ls-${o.key}" class="sel" onchange="setLearnSetting('${o.key}', this.value)">${vals.map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${o.fmt(v)}</option>`).join('')}</select></div>`;
-  }).join('') + `<div class="row"><label class="row-l" for="ls-wrong">不正解のあと</label><select id="ls-wrong" class="sel" onchange="setWrongHold(this.value)"><option value="1" ${hold ? 'selected' : ''}>タップで次へ</option><option value="0" ${hold ? '' : 'selected'}>自動で次へ</option></select></div>`;
+  el.innerHTML = LEARN_OPTS.map(o => learnRow(o, L)).join('')
+    + `<div class="row"><label class="row-l" for="ls-wrong">不正解のあと</label><select id="ls-wrong" class="sel" onchange="setWrongHold(this.value)"><option value="1" ${hold ? 'selected' : ''}>タップで次へ</option><option value="0" ${hold ? '' : 'selected'}>自動で次へ</option></select></div>`;
+  const more = document.getElementById('learn-advanced');
+  if (more) more.innerHTML = LEARN_OPTS_MORE.map(o => learnRow(o, L)).join('');
 }
 function setLearnSetting(key, val) {
   const s = Object.assign({}, loadSettings()); s[key] = Number(val);
@@ -51,8 +58,8 @@ function setSoundSetting(val) { const s = Object.assign({}, loadSettings()); s.s
 function renderHeldList() {
   const el = document.getElementById('held-list'); if (!el) return;
   const held = loadWords().filter(w => w.held);
-  el.innerHTML = held.length ? held.map(w => `<div class="row"><span class="row-l">${esc(itemTitle(w))}<small class="row-sub">${esc(w.trans)}</small></span><button class="link" data-id="${esc(w.id)}" onclick="releaseHeld(this.dataset.id)">戻す</button></div>`).join('')
-    : '<div class="row"><span class="row-l">保留中の項目はありません</span></div>';
+  const block = document.getElementById('held-block'); if (block) block.hidden = !held.length;   // 無いときは、見出しごと出さない
+  el.innerHTML = held.map(w => `<div class="row"><span class="row-l">${esc(itemTitle(w))}<small class="row-sub">${esc(w.trans)}</small></span><button class="link" data-id="${esc(w.id)}" onclick="releaseHeld(this.dataset.id)">戻す</button></div>`).join('');
 }
 
 /* 世界の風景（オフライン保存） */

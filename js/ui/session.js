@@ -2,19 +2,14 @@
    路線（出発地 → 目的地。1問が1区間で、答えた結果がそのまま路線の色になる）・問題・答える部品・正誤のフィードバック。
    状態と採点は js/legacy/app.js（QUIZ）。ここは描くだけ。 */
 
-/* ---------- 路線 ---------- */
+/* ---------- 路線（1問が1区間。答えた結果がそのまま色になる。場所の名前は出さず、到着で見せる） ---------- */
 function updateProgress() {
   const el = document.getElementById('q-route'); if (!el) return;
   const n = qCards.length;
-  const from = CK.Scenery.place(qFromIdx >= 0 ? qFromIdx : 0), to = CK.Scenery.place(qToIdx >= 0 ? qToIdx : 0);
-  const practice = qMode !== 'due';
   const sig = [n, qFromIdx, qToIdx, qMode].join(':');
   if (el.dataset.sig !== sig || (qIdx === 0 && !qAnswered && !el.dataset.fresh)) {
     el.dataset.sig = sig; el.dataset.fresh = '1';
-    const end = practice
-      ? `<span class="route-end">${ICON.pin(14)}<span>${esc(from.city)}</span></span><span class="route-end"><span>自由に練習</span></span>`
-      : `<span class="route-end">${ICON.pin(14)}<span>${esc(from.city)}</span></span><span class="route-end"><span>${esc(to.city)}</span><i class="route-goal" aria-hidden="true"></i></span>`;
-    el.innerHTML = `<div class="route-ends">${end}</div><div class="route-track">${'<i class="seg"></i>'.repeat(n)}<span class="route-runner" aria-hidden="true"></span></div><div class="route-meta"><span id="q-prog-label"></span></div>`;
+    el.innerHTML = `<div class="route-track">${'<i class="seg"></i>'.repeat(n)}<span class="route-runner" aria-hidden="true"></span></div><span class="route-count" id="q-prog-label"></span>`;
   }
   if (qIdx > 0) el.dataset.fresh = '';
   const segs = el.querySelectorAll('.route-track .seg');
@@ -23,8 +18,9 @@ function updateProgress() {
   const pct = n ? done / n * 100 : 0;
   const runner = el.querySelector('.route-runner');
   if (runner) runner.style.left = pct + '%';
-  document.getElementById('q-prog-label').textContent = qIdx + ' / ' + n + '問';
+  document.getElementById('q-prog-label').textContent = Math.min(n, qIdx + 1) + ' / ' + n;
   el.setAttribute('aria-valuenow', String(Math.round(pct)));
+  el.setAttribute('aria-valuetext', `${n}問中 ${Math.min(n, qIdx + 1)}問目（正解 ${qOk}・不正解 ${qNg}）`);
 }
 
 /* ---------- 問題 ---------- */
@@ -95,18 +91,19 @@ function revealBlanks(q, correct) {
 
 /* ---------- 正誤のフィードバック ---------- */
 function renderFeedbackEmpty() { const f = document.getElementById('q-feedback'); f.className = 'feedback'; f.innerHTML = ''; }
-const _GRADE_LABEL = { 2: '難しい', 3: '普通', 4: '簡単' };
+/* 正誤は、選択肢の色・印・空欄の中身で、もう伝わっている。ここには「それでも読む価値のあるもの」だけを出す:
+   入力式の正解、コロケの完成形と例文、次の復習までの日数。何も無ければ、何も出さない。 */
 function showFeedback(o) {
   const f = document.getElementById('q-feedback'), q = o.q;
-  const full = q.kind === 'colloc' ? `<span class="fb-full">${esc(q.full)}</span>` : '';
-  if (o.ok) {
-    f.className = 'feedback ok';
-    f.innerHTML = `<span class="fb-icon">${ICON.check(16, 2.8)}</span><div class="fb-body"><div class="fb-title">正解<span class="auto-grade-tag">${_GRADE_LABEL[o.grade] || ''}</span>${o.interval ? `<span class="fb-next">次回 ${o.interval}日後</span>` : ''}</div>${full}</div>`;
-    return;
-  }
-  const extra = q.kind === 'colloc' && q.example ? `<span class="fb-example">${esc(q.example)}</span>` : '';
-  f.className = 'feedback ng';
-  f.innerHTML = `<span class="fb-icon">${ICON.close(15, 2.8)}</span><div class="fb-body"><div class="fb-title">不正解</div><div class="fb-ans">正解：<strong class="${langClass(q.display)}">${esc(q.display)}</strong></div>${q.kind === 'colloc' ? full : ''}${extra}${o.hold ? '<div class="fb-hint">読んだら「次へ」で進みます</div>' : ''}</div>`;
+  const colloc = q.kind === 'colloc';
+  const parts = [];
+  if (!o.ok && q.format !== 'choice') parts.push(`<div class="fb-ans"><span class="fb-k">正解</span><strong class="${langClass(q.display)}">${esc(q.display)}</strong></div>`);
+  if (colloc) parts.push(`<span class="fb-full">${esc(q.full)}</span>`);
+  if (colloc && !o.ok && q.example) parts.push(`<span class="fb-example">${esc(q.example)}</span>`);
+  if (o.ok && o.interval) parts.push(`<span class="fb-next">次回 ${o.interval}日後</span>`);
+  if (!parts.length) { f.className = 'feedback'; f.innerHTML = ''; return; }
+  f.className = 'feedback ' + (o.ok ? 'ok' : 'ng');
+  f.innerHTML = parts.join('');
 }
 
 /* ---------- 正誤の印・音の動き ---------- */

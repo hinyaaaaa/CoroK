@@ -1,9 +1,9 @@
 /* CoroK Service Worker — オフライン動作
    同じ origin（github.io）で VocaAir / Temper も動くので、キャッシュの掃除は 'corok-' で始まるものに限る */
-const VERSION = 'corok-shell-v1.12.1';
+const VERSION = 'corok-shell-v1.13.0';
 const KEEP = [VERSION, 'corok-photos-v1', 'corok-runtime-v1'];
 const RUNTIME = 'corok-runtime-v1';
-const V = '?v=1.12.1'; // index.html が指すファイル名と必ず同じにする（新旧のファイルが混ざらないように）
+const V = '?v=1.13.0'; // index.html が指すファイル名と必ず同じにする（新旧のファイルが混ざらないように）
 const SHELL = [
   './', 'index.html', 'styles.css' + V, 'js/core/version.js' + V, 'js/core/io.js' + V, 'js/core/snapshot.js' + V, 'vendor/xlsx.full.min.js',
   'vendor/ts-fsrs.umd.js' + V, 'js/core/colloc.js' + V, 'js/core/srs.js' + V, 'js/core/budget.js' + V, 'js/core/daily.js' + V, 'scenery-data.js' + V,

@@ -46,7 +46,7 @@ Object.keys(_ICON_PATHS).forEach(k => {
 /** index.html に空の入れ物（id）で置いたアイコンを、起動時にまとめて入れる */
 function mountStaticIcons() {
   const map = {
-    'q-back-ic': ['chevL', 16], 'w-back-ic': ['chevL', 16], 'w-add-ic': ['plus', 16, 2.4], 'dz-ic': ['upload', 36, 1.6],
+    'q-back-ic': ['close', 22, 2], 'w-back-ic': ['chevL', 16], 'w-add-ic': ['plus', 16, 2.4], 'dz-ic': ['upload', 36, 1.6],
     'ni-home': ['route', 24], 'ni-journal': ['journal', 24], 'ni-data': ['swap', 24], 'ni-settings': ['gear', 24],
     'sheet-decks-x': ['close', 20], 'sheet-board-x': ['close', 20], 'modal-word-x': ['close', 20], 'set-data-go': ['chev', 18],
   };
@@ -89,8 +89,10 @@ function openModal(id) {
   document.body.classList.add('sheet-open');
   setTimeout(() => {
     if (!m.classList.contains('open')) return;
-    const target = m.querySelector('[data-autofocus]') || m.querySelector('input:not([type=file]),textarea,select') || m.querySelector('.panel-sheet button,.modal button');
-    if (target) target.focus({ preventScroll: true });
+    const field = m.querySelector('[data-autofocus]') || m.querySelector('input:not([type=file]),textarea,select');
+    const box = m.querySelector('.panel-sheet,.modal');
+    if (field) field.focus({ preventScroll: true });
+    else if (box) { box.tabIndex = -1; box.focus({ preventScroll: true }); }   // ボタンに枠が出るのを避ける（読み上げは、シートの題名から始まる）
   }, 60);
 }
 function closeModal(id) {
