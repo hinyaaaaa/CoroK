@@ -8,6 +8,7 @@ function nextReviewText(deckId) {
   loadWords().forEach(it => {
     if (String(it.deckId) !== String(deckId) || it.held) return;
     if (it.kind === 'colloc' && !CK.Colloc.isValid(it)) return;
+    if (it.kind === 'term' && !CK.Term.isValid(it)) return;
     CK.SRS.keysOf(it).forEach(k => { const s = CK.SRS.stored(it, k, now); if (s && s.state !== 0) dues.push(s.due); });
   });
   if (!dues.length) return '';

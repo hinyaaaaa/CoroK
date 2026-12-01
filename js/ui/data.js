@@ -262,9 +262,9 @@ function renderImportSheet(index) {
   if (hidden) html.push(`<tr class="more"><th scope="row">…</th><td colspan="7">ほか ${hidden} 行（画面には先頭 ${IMPORT_SHOW_MAX} 行まで表示。取り込みは全行が対象です）</td></tr>`);
   tbody.innerHTML = html.join('');
   const valid = parsed.rows.filter(r => r.ok).length, invalid = parsed.rows.length - valid;
-  const unit = parsed.kind === 'colloc' ? 'コロケ' : '語';
+  const unit = parsed.kind === 'colloc' ? 'コロケ' : parsed.kind === 'term' ? '用語' : '語';
   const firstBad = parsed.rows.find(r => !r.ok);
-  document.getElementById('preview-count').textContent = `${parsed.kind === 'colloc' ? 'コロケーション' : '単語'}の表：${valid} ${unit}を取り込めます` + (invalid ? `／${invalid} 行は取り込めません（${firstBad.reason}）` : '');
+  document.getElementById('preview-count').textContent = `${parsed.kind === 'colloc' ? 'コロケーション' : parsed.kind === 'term' ? '用語' : '単語'}の表：${valid} ${unit}を取り込めます` + (invalid ? `／${invalid} 行は取り込めません（${firstBad.reason}）` : '');
 }
 
 function populateImportDeckSelect() {
@@ -282,7 +282,7 @@ function importWords() {
   const words = loadWords();
   valid.forEach(r => words.push(makeItem(deckId, r.item.kind, r.item)));
   saveWords(words);
-  toast(`${valid.length} ${importKind === 'colloc' ? 'コロケ' : '語'}をインポートしました`);
+  toast(`${valid.length} ${importKind === 'colloc' ? 'コロケ' : importKind === 'term' ? '用語' : '語'}をインポートしました`);
   clearImport();
   renderAll();
 }

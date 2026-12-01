@@ -5,12 +5,16 @@
    ・復習: reviewMax（1日）を超えた分は翌日以降へ。古い順
    ・間違えた問題（retry）は最初に出す
    ・同じ項目の別の種類は、同じ日・同じ回に出さない
-   ・保留（held）の項目は出さない */
+   ・保留（held）の項目は出さない
+   ・kind（'all' | 'word' | 'colloc' | 'term'）を渡すと、その種類の項目だけから組む（種類の切り替え）
+   ・答え方（4択／入力）は、問題ごとに記録された学習の段階から自動で決まる（js/core/learn.js）。想定時間もそれで数える */
 (function (root) {
   'use strict';
   const CK = root.CK = root.CK || {};
   const SRS = () => root.CK.SRS;
   const COLLOC = () => root.CK.Colloc;
+  const TERM = () => root.CK.Term;
+  const LEARN = () => root.CK.Learn;
 
   const DEFAULTS = { sessionSize: 20, newCardsPerDay: 20, reviewMax: 200, retention: 0.9, leechLimit: 8 };
   const SEC_DEFAULT = { choice: 15, input: 30 };
@@ -45,13 +49,17 @@
   }
 
   /** 候補（出題できるカード）を集める。held・不正な項目は除く */
-  function candidates(items, deckId, now) {
-    const S = SRS(), C = COLLOC();
+  const KINDS = ['word', 'colloc', 'term'];
+  function candidates(items, deckId, now, kind) {
+    const S = SRS(), C = COLLOC(), T = TERM();
     const today = dayKey(now);
+    const only = KINDS.includes(kind) ? kind : null;
     const out = [];
     for (const it of items) {
       if (!it || String(it.deckId) !== String(deckId) || it.held) continue;
+      if (only && S.kindOf(it) !== only) continue;
       if (it.kind === 'colloc' && !C.isValid(it)) continue;
+      if (it.kind === 'term' && !T.isValid(it)) continue;
       const keys = S.keysOf(it);
       // その日にすでに学習した種類があるか（同じ項目の別の種類は、同じ日に出さない）
       const doneToday = keys.filter(k => { const lr = S.lastReviewOf(it, k, now); return lr != null && dayKey(lr) === today; });
@@ -76,7 +84,8 @@
     const L = limits(o.settings);
     const today = o.today || {};
     const rng = o.rng || Math.random;
-    const cand = candidates(o.items || [], o.deckId, now);
+    const cand = candidates(o.items || [], o.deckId, now, o.kind);
+    const pref = o.formatPref || o.format || 'auto';
 
     // 期限が来ている復習（新規ではない）。間違えた問題（retry）を先頭に、あとは古い順
     const dueAll = cand.filter(c => !c.isNew && c.due <= now)
@@ -91,7 +100,7 @@
     // 復習の上限（1日）
     const reviewLeft = Math.max(0, L.reviewMax - (today.reviewed || 0));
     const picked = [], usedItems = new Set();
-    const take = (c, bucket) => { picked.push({ itemId: c.itemId, key: c.key, bucket }); usedItems.add(String(c.itemId)); };
+    const take = (c, bucket) => { picked.push({ itemId: c.itemId, key: c.key, bucket, fmt: LEARN().formatFor(c.item, c.key, SRS().stored(c.item, c.key, now), pref) }); usedItems.add(String(c.itemId)); };
 
     let reviewCount = 0, retryCount = 0;
     for (const c of dueAll) {
@@ -120,8 +129,7 @@
     const cards = first.concat(rest);
 
     const sec = avgSeconds(o.stats);
-    const per = (o.format === 'input') ? sec.input : sec.choice;
-    const estSeconds = Math.round(cards.length * per);
+    const estSeconds = Math.round(cards.reduce((a, c) => a + (c.fmt === 'input' ? sec.input : sec.choice), 0));
     return {
       cards, counts: { retry: retryCount, review: reviewCount, new: newCount },
       overdue, newLimit, deferred, estSeconds, estMinutes: cards.length ? Math.max(1, Math.round(estSeconds / 60)) : 0,

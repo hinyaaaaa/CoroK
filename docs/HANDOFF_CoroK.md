@@ -5,7 +5,15 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 
 リポジトリ: `hinyaaaaa/CoroK`
 
-## 現在の状態（v1.14.0）
+## v1.15.0 で変わったこと（先に読む）
+- 項目の種類が3つに: `word` / `colloc` / **`term`（用語: `term`・`trans`。別の言い方は `|`）**。用語の記録キーは `srs.define` / `srs.recall`。**設計の根拠と自動判断の決まりは `docs/MEMORY_DESIGN.md`**
+- 答え方（`optFmt`）・単語の向き（`optDir`）の既定は **`'auto'`**。実際の4択／入力・向きは、問題を作る時点（`buildQuestion`）に `CK.Learn`（`js/core/learn.js`）が記録から決める。`'choice'`/`'input'`・`'m2w'`/`'w2m'` は固定の指定として残る
+- 出題する種類 `optKind`（`'all'|'word'|'colloc'|'term'`）。ホームの切り替えは `kindSwitchHtml`（`home.js`）。`getKind()` は、その種類の項目がもう無ければ `'all'` を返す
+- 評価（Hard/Good/Easy）は `CK.Learn.autoGrade`。ユーザーに自己評価を入力させない（画面に評価の部品を足さないこと）。速さの記録は `cr_qstats['speed:choice'|'speed:input']`
+- バックアップ JSON の schemaVersion は **2**（`MIGRATIONS[0]` は恒等）。表（CSV/Excel）に「用語」の形式を追加（B=用語・C=説明・D=メモ。1行目が「用語」「説明」）
+- 新しい `<script>`: `js/core/learn.js`・`js/core/term.js`（`colloc.js` の次。`sw.js` の `SHELL` にも同じ順で入れてある）。新しい検査: `tests/test_learn.js`・`tests/test_kinds.py`
+
+## 現在の状態（v1.14.0 時点。上の v1.15.0 の変更を足して読むこと）
 - **フェーズ3（コロケ）・4（FSRS と1日の量）・5（UI の全面的な作り直し）まで完了**。**未了**: フェーズ6の実機確認（iPhone での見た目・オフライン・2台同期）、Temper が `cr_daily` を読む側。画面案は下の「画面案（v1.14.0）」
 - 端末の保存形式は `cr_decks` / `cr_words` のまま。項目は `kind`（なければ単語）。学習状態は項目の `srs.<種類>`（単語は `main`、コロケは `recall` / `cloze` / `pick`）に FSRS の値を数値だけで持つ。旧データ（`ef` `interval` `nextDue` `state` など）は、**最初に採点するときに** `legacy` へ移す。それまでは触らない（同期で全件を再送しないため）。形式更新の一括変換はしていないので、控えは取っていない
 - 計算は `js/core/srs.js`（FSRS: `vendor/ts-fsrs.umd.js`）、量の制御は `js/core/budget.js`、1日の記録は `js/core/daily.js`、コロケの出題は `js/core/colloc.js`。どれも画面・保存先に依存しない純粋なロジックで、`tests/test_*.js` が node で検査する。画面とのつなぎは `js/legacy/app.js`
@@ -64,6 +72,8 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 ```
 index.html / styles.css / manifest.webmanifest / sw.js / firestore.rules / icons/ / vendor/
 js/core/version.js        … 版と識別子の唯一の定義（CK.VERSION など）
+js/core/learn.js          … 段階・答え方・向き・採点・紛らわしい誤答の自動判断（CK.Learn）
+js/core/term.js           … 用語の解析・出題・判定（CK.Term）
 js/core/io.js             … バックアップ JSON・取り込みの計画・表（CSV）の純粋なロジック（CK.IO）
 js/core/snapshot.js       … 取り込み前の控え（IndexedDB `corok-snapshots`、3世代。CK.Snapshots）
 js/ui/kit.js              … 画面の共通部品（アイコン・通知・シート・確認・画面遷移・朱印とリングの描画）

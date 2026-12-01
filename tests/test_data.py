@@ -106,7 +106,7 @@ with sync_playwright() as p:
     with pg.expect_download() as dl:
         pg.evaluate("exportBackup()")
     path = dl.value.path(); exp = json.load(open(path, encoding='utf-8'))
-    ok(dl.value.suggested_filename == 'CoroK_save_data.json' and exp['format'] == 'corok-backup' and exp['schemaVersion'] == 1, 'JSON を書き出せる（format / schemaVersion）')
+    ok(dl.value.suggested_filename == 'CoroK_save_data.json' and exp['format'] == 'corok-backup' and exp['schemaVersion'] == 2, 'JSON を書き出せる（format / schemaVersion）')
     ok(len(exp['decks']) == 3 and len(exp['items']) == 1929 and all(i['kind'] == 'word' for i in exp['items']) and set(exp) >= {'decks', 'items', 'settings', 'journey', 'exportedAt', 'appVersion'}, '書き出した中身（3冊・1,929件・kind つき）')
     orig = st()
     pg.evaluate("localStorage.removeItem('cr_decks'); localStorage.removeItem('cr_words')"); pg.reload(); pg.wait_for_timeout(700)

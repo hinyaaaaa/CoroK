@@ -2,6 +2,7 @@
    - 学習状態は項目の `srs.<キー>` に数値だけで保存する（Date は getTime() のミリ秒）
        word  → srs.main
        colloc → srs.recall / srs.cloze / srs.pick
+       term  → srs.define / srs.recall
    - 旧データ（ef / interval / nextDue / state など）は、初めて採点するときに `legacy` へ移す。
      それまでは書き換えない（同期で全件を再送しないため）
    - 学習ステップは使わず、採点の結果はすぐ「日単位の間隔」になる（1日の量を抑えるため）。
@@ -12,8 +13,10 @@
   const F = () => { const f = root.FSRS; if (!f) throw new Error('FSRS（vendor/ts-fsrs.umd.js）が読み込まれていません'); return f; };
   const DAY = 86400000;
 
-  const KEYS = { word: ['main'], colloc: ['recall', 'cloze', 'pick'] };
-  const keysOf = item => (item && item.kind === 'colloc' ? KEYS.colloc : KEYS.word);
+  const KEYS = { word: ['main'], colloc: ['recall', 'cloze', 'pick'], term: ['define', 'recall'] };
+  /** 項目の種類: 'word'（単語）| 'colloc'（コロケ）| 'term'（用語）。kind が無い旧データは単語 */
+  const kindOf = item => (item && item.kind === 'colloc' ? 'colloc' : item && item.kind === 'term' ? 'term' : 'word');
+  const keysOf = item => KEYS[kindOf(item)];
   const RATING = { again: 1, hard: 2, good: 3, easy: 4 };
   const LEGACY_FIELDS = ['ef', 'interval', 'reps', 'lapses', 'nextDue', 'state', 'learningStep', 'pendingInterval', 'leech'];
 
@@ -82,7 +85,7 @@
   /** この項目・この種類の保存値（無ければ null）。旧データの単語は換算した値を返す（書き込まない） */
   function stored(item, key, now) {
     if (item.srs && item.srs[key] && typeof item.srs[key].due === 'number') return item.srs[key];
-    if (item.kind !== 'colloc' && key === 'main') { const l = legacyOf(item); if (l) return legacyToStored(l, now || Date.now()); }
+    if (kindOf(item) === 'word' && key === 'main') { const l = legacyOf(item); if (l) return legacyToStored(l, now || Date.now()); }
     return null;
   }
   function getCard(item, key, now) {
@@ -141,7 +144,7 @@
     try { return F().forgetting_curve(F().FSRS6_DEFAULT_DECAY || -0.5, days, s.stability || 1); } catch (e) { return null; }
   }
 
-  const api = { RATING, KEYS, keysOf, scheduler, toStored, fromStored, efToDifficulty, legacyOf, legacyToStored, stored, getCard, isNew, dueOf, lastReviewOf, grade, missTotal, retrievability, moveLegacy, LEGACY_FIELDS };
+  const api = { RATING, KEYS, kindOf, keysOf, scheduler, toStored, fromStored, efToDifficulty, legacyOf, legacyToStored, stored, getCard, isNew, dueOf, lastReviewOf, grade, missTotal, retrievability, moveLegacy, LEGACY_FIELDS };
   CK.SRS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

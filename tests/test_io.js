@@ -17,7 +17,7 @@ const items0 = fx.words.concat(colloc);
 const b1 = IO.buildBackup({ decks: fx.decks, items: items0, settings: fx.settings, journey, appVersion: '0.2.0' });
 const text = JSON.stringify(b1, null, 2);
 const p1 = IO.parseBackup(text);
-ok(p1.ok && p1.format === 'corok' && p1.schemaVersion === 1, 'CoroK 形式を判定できる');
+ok(p1.ok && p1.format === 'corok' && p1.schemaVersion === 2, 'CoroK 形式を判定できる（現在の版 2）');
 ok(p1.ok && p1.data.decks.length === 3, '単語帳 3 冊');
 // 126 件の重複 ID は取り込み時に振り直される（件数は減らない）
 ok(p1.data.items.length === items0.length && new Set(p1.data.items.map(x => String(x.id))).size === items0.length, '項目が全件残り、ID はすべて一意', p1.data.items.length);
@@ -64,7 +64,7 @@ const old2 = IO.parseBackup(JSON.stringify({ format: 'corok-backup', schemaVersi
 ok(old2.data.items[0].step === undefined && old2.data.items[0].step2 === 'v3', '途中の版からも変換できる（2→3）');
 ok(IO.buildBackup({ decks: [], items: [] }).schemaVersion === 3, '書き出しは現在の版');
 restore();
-ok(IO.SCHEMA === 1, '差し替えを戻せる');
+ok(IO.SCHEMA === 2, '差し替えを戻せる');
 
 // 5. 取り込みの計画
 const cur = { decks: fx.decks.map(d => ({ ...d, kind: 'mixed' })), items: p1.data.items };
@@ -108,5 +108,30 @@ const used = [];
 ok(IO.sheetName('a/b:c?', used) === 'a_b_c_' && IO.sheetName('A/B:C?', used) === 'A_B_C_ (2)' && IO.sheetName('x'.repeat(40), used).length === 31, 'シート名: 使えない文字・大小無視の重複・31 文字');
 const tf = IO.tablesForExport(cur.decks, items0);
 ok(tf.length === 4 && tf.every(t => t.rows.length > 1) && new Set(tf.map(t => t.sheet)).size === tf.length, '書き出す表は中身のある種類だけ・シート名は一意', tf.map(t => t.sheet));
+
+// 6. 用語（版 2 で追加）
+const terms = [
+  { id: 1800000000101.5, deckId: fx.decks[0].id, kind: 'term', term: 'DNA|デオキシリボ核酸', trans: '遺伝情報を担う二重らせん状の核酸', memo: '' },
+  { id: 1800000000102.5, deckId: fx.decks[0].id, kind: 'term', term: 'TCP/IP', trans: 'インターネットの基本的な通信規約', memo: 'メモ,カンマ' },
+];
+const bt = IO.buildBackup({ decks: fx.decks, items: terms, settings: {}, journey: {} });
+const pt = IO.parseBackup(JSON.stringify(bt));
+ok(pt.ok && pt.data.items.length === 2 && pt.data.items.every(x => x.kind === 'term' && typeof x.term === 'string' && !('word' in x)), '用語が JSON で往復できる（term を保持・word を足さない）');
+const ps = IO.cleanItem({ id: 5, deckId: 6, kind: 'term', term: 'x', trans: 'y' }, false);
+ok(ps.kind === 'term' && ps.term === 'x' && !('word' in ps), '同期用の整形（fill なし）でも用語のまま');
+const v1 = IO.parseBackup(JSON.stringify({ format: 'corok-backup', schemaVersion: 1, decks: [{ id: 1, name: 'a' }], items: [{ id: 2, deckId: 1, word: 'w', trans: 't' }, { id: 3, deckId: 1, kind: 'colloc', phrase: 'make a {{decision}}', trans: 't' }] }));
+ok(v1.ok && v1.data.items.length === 2 && v1.warnings.some(w => w.includes('変換')), '版 1 のファイルも読める（版 2 へ変換）');
+ok(!IO.parseBackup(JSON.stringify({ format: 'corok-backup', schemaVersion: 3, decks: [], items: [] })).ok, '版 3 のファイルは（この版では）断る');
+const tt = IO.toTable(terms, 'term');
+ok(tt[0].join() === 'No,用語,説明,メモ' && tt.length === 3 && tt[1][1] === 'DNA|デオキシリボ核酸', '用語の表（見出し + 2 行）');
+const tb = IO.parseTable(IO.parseCsv(IO.toCsv(tt)));
+ok(tb.kind === 'term' && tb.skippedHeader && tb.rows.length === 2 && tb.rows.every(r => r.ok) && tb.rows[1].item.term === 'TCP/IP' && tb.rows[1].item.memo === 'メモ,カンマ', '用語の CSV を書き出して読み戻せる（/ を含む用語もそのまま）');
+const tbad = IO.parseTable([['No', '用語', '説明'], ['1', '説明の無い用語', ''], ['2', '', '用語の無い説明']]);
+ok(tbad.kind === 'term' && tbad.rows.length === 2 && tbad.rows.every(r => !r.ok && r.reason.includes('用語')), '用語の不備を行ごとに理由つきで知らせる');
+ok(IO.parseTable([['No', '用語', '定義'], ['1', 'a', 'b']]).kind === 'term', '見出しが「用語／定義」でも用語の表と判定');
+const plan = IO.planImport({ decks: fx.decks.map(d => ({ ...d })), items: [] }, { decks: [fx.decks[0]], items: terms.concat([{ ...terms[0], id: 9 }]), settings: null, journey: {} }, 'add');
+ok(plan.summary.items.new === 2 && plan.summary.items.duplicate === 1, '同じ中身の用語は重複として取り込まない', plan.summary.items);
+const tfx = IO.tablesForExport(fx.decks, items0.concat(terms));
+ok(tfx.some(t => t.kind === 'term' && t.sheet.endsWith('_用語')) && new Set(tfx.map(t => t.sheet)).size === tfx.length, '書き出す表に用語が加わる', tfx.map(t => t.sheet));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

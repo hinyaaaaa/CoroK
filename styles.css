@@ -223,6 +223,11 @@ body.focus #toast{bottom:calc(32px + env(safe-area-inset-bottom))}
 .seg-item{flex:1;min-height:48px;padding:var(--s1) var(--s3);border:0;border-radius:7px;background:transparent;color:var(--text-2);cursor:pointer;font-weight:500;line-height:1.35}
 .seg-item.active{background:var(--accent);color:var(--accent-ink);font-weight:700}
 .seg-sub{display:block;font-size:12px;font-weight:400}
+/* 出題する種類の切り替え（単語／コロケ／用語）。ホームの乗車券と「出発する」のあいだ */
+.kind-seg{display:flex;gap:var(--s1);padding:var(--s1);border-radius:var(--r);background:var(--panel-2);border:1px solid var(--line)}
+.kind-item{flex:1;min-height:44px;padding:0 var(--s2);border:0;border-radius:7px;background:transparent;color:var(--text-2);cursor:pointer;font-weight:500;font-size:15px;white-space:nowrap}
+.kind-item.active{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.sentence-text.long{font-size:22px;line-height:1.6;font-weight:600}
 .count-row{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 .count-pill{min-height:44px;padding:var(--s1) var(--s4);border-radius:var(--pill);border:1px solid var(--line-2);background:transparent;cursor:pointer;font-weight:500}
 .count-pill.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}

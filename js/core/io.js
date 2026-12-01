@@ -9,14 +9,15 @@
   const CK = root.CK = root.CK || {};
 
   const FORMAT = 'corok-backup';
-  const SCHEMA = 1;                       // いまの schemaVersion
+  const SCHEMA = 2;                       // いまの schemaVersion（2: 項目の種類に 用語 `term` を追加）
   const MAX_DECKS = 2000, MAX_ITEMS = 100000;
-  const KINDS = ['word', 'colloc'];
+  const KINDS = ['word', 'colloc', 'term'];
 
   /* schemaVersion ごとの変換。MIGRATIONS[v - 1] は「版 v のデータ → 版 v+1 のデータ」。
-     いまは版 1 だけなので空。版を上げるときは、ここに 1 つ足す（古い版は順に新しい版まで変換される） */
+     版を上げるときは、ここに 1 つ足す（古い版は順に新しい版まで変換される）。
+       1 → 2: 項目の種類に 用語（term）が増えただけで、既存の項目は変わらない（古いアプリが用語を単語と取り違えないよう、版を分けた） */
   let _schema = SCHEMA;
-  let _migrations = [];
+  let _migrations = [d => d];
 
   const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -72,14 +73,16 @@
   function cleanItem(w, fill) {
     if (!isObj(w) || !isNum(w.id) || !isNum(w.deckId)) return null;
     const x = keep(w);
-    const colloc = x.kind === 'colloc';
-    if (fill) x.kind = colloc ? 'colloc' : 'word';
+    const colloc = x.kind === 'colloc', term = x.kind === 'term';
+    if (fill) x.kind = colloc ? 'colloc' : term ? 'term' : 'word';
     else if ('kind' in x && !KINDS.includes(x.kind)) delete x.kind;
     x.trans = isStr(x.trans) ? x.trans : '';
     x.memo = isStr(x.memo) ? x.memo : '';
     if (colloc) {
       x.phrase = isStr(x.phrase) ? x.phrase : '';
       for (const k of ['example', 'head']) if (k in x && !isStr(x[k])) delete x[k];
+    } else if (term) {
+      x.term = isStr(x.term) ? x.term : '';
     } else {
       x.word = isStr(x.word) ? x.word : '';
     }
@@ -212,8 +215,9 @@
                 id だけ同じで中身が違えば id を振り直す
      mode 'replace': ファイルの内容に置き換える（呼び出し側が確認を取ること） */
   const norm = s => String(s == null ? '' : s).trim().normalize('NFKC').toLowerCase();
-  const mainText = it => (it.kind === 'colloc' ? it.phrase : it.word);
-  const contentKey = (deckId, it) => [String(deckId), it.kind === 'colloc' ? 'c' : 'w', norm(mainText(it)), norm(it.trans)].join('\u0001');
+  const kindOf = it => (it && it.kind === 'colloc' ? 'colloc' : it && it.kind === 'term' ? 'term' : 'word');
+  const mainText = it => (it.kind === 'colloc' ? it.phrase : it.kind === 'term' ? it.term : it.word);
+  const contentKey = (deckId, it) => [String(deckId), kindOf(it)[0], norm(mainText(it)), norm(it.trans)].join('\u0001');
 
   function planImport(current, incoming, mode) {
     mode = mode === 'replace' ? 'replace' : 'add';
@@ -263,16 +267,20 @@
      取り込みと同じ列構成。
        単語      : A=No, B=単語,    C=意味, D=メモ
        コロケ    : A=No, B=フレーズ（隠す部分を {{ }} で囲む）, C=意味, D=例文, E=見出し語（任意）, F=メモ
+       用語      : A=No, B=用語（別の言い方は | で区切る）, C=説明, D=メモ
      学習の進み具合は表には入れない（完全な保存は JSON）。 */
   const WORD_HEADER = ['No', '単語', '意味', 'メモ'];
   const COLLOC_HEADER = ['No', 'フレーズ', '意味', '例文', '見出し語', 'メモ'];
+  const TERM_HEADER = ['No', '用語', '説明', 'メモ'];
+  const KIND_LABEL = { word: '単語', colloc: 'コロケ', term: '用語' };
   const str = v => (v == null ? '' : String(v));
 
   function toTable(items, kind) {
-    const colloc = kind === 'colloc';
-    const rows = [colloc ? COLLOC_HEADER.slice() : WORD_HEADER.slice()];
-    items.filter(it => (it.kind === 'colloc') === colloc).forEach((it, i) => {
+    const colloc = kind === 'colloc', term = kind === 'term';
+    const rows = [colloc ? COLLOC_HEADER.slice() : term ? TERM_HEADER.slice() : WORD_HEADER.slice()];
+    items.filter(it => kindOf(it) === (kind === 'colloc' || kind === 'term' ? kind : 'word')).forEach((it, i) => {
       rows.push(colloc ? [String(i + 1), str(it.phrase), str(it.trans), str(it.example), str(it.head), str(it.memo)]
+              : term ? [String(i + 1), str(it.term), str(it.trans), str(it.memo)]
                        : [String(i + 1), str(it.word), str(it.trans), str(it.memo)]);
     });
     return rows;
@@ -304,20 +312,25 @@
     return rows;
   }
   const hasBlank = t => /\{\{[^{}]+\}\}/.test(t);
-  /** 表の行 → 項目の候補。kind は見出し行（B列が「フレーズ」）か、B列に {{ }} が多いかで判定する */
+  /** 表の行 → 項目の候補。kind は見出し行（B列が「フレーズ」「用語」）か、B列に {{ }} が多いかで判定する */
   function parseTable(rows) {
     const cell = (r, i) => str(r[i]).trim();
     const first = rows.find(r => r && r.some(c => str(c).trim() !== '')) || [];
     const headerColloc = cell(first, 1) === 'フレーズ';
+    const headerTerm = cell(first, 1) === '用語' && ['説明', '意味', '定義'].includes(cell(first, 2));
     const headerWord = cell(first, 1) === '単語' && cell(first, 2) === '意味';
     const body = rows.filter(r => r && cell(r, 1) !== '');
-    const kind = headerColloc ? 'colloc' : headerWord ? 'word' : (body.length && body.filter(r => hasBlank(cell(r, 1))).length * 2 > body.length ? 'colloc' : 'word');
+    const kind = headerColloc ? 'colloc' : headerTerm ? 'term' : headerWord ? 'word' : (body.length && body.filter(r => hasBlank(cell(r, 1))).length * 2 > body.length ? 'colloc' : 'word');
     const out = []; let skippedHeader = false;
     rows.forEach((r, i) => {
       if (!r || !r.some(c => str(c).trim() !== '')) return;
-      if (i === rows.indexOf(first) && (headerColloc || headerWord)) { skippedHeader = true; return; }
+      if (i === rows.indexOf(first) && (headerColloc || headerTerm || headerWord)) { skippedHeader = true; return; }
       const rowNo = i + 1;
-      if (kind === 'colloc') {
+      if (kind === 'term') {
+        const term = cell(r, 1), trans = cell(r, 2);
+        const reason = (!term || !trans) ? '用語と説明の両方が必要です' : '';
+        out.push({ rowNo, ok: !reason, reason, item: { kind: 'term', term, trans, memo: cell(r, 3) } });
+      } else if (kind === 'colloc') {
         const phrase = cell(r, 1), trans = cell(r, 2);
         let reason = '';
         if (!phrase || !trans) reason = 'フレーズと意味の両方が必要です';
@@ -353,7 +366,7 @@
       for (const kind of KINDS) {
         const rows = toTable(mine, kind);
         if (rows.length <= 1) continue;
-        const label = kind === 'colloc' ? 'コロケ' : '単語';
+        const label = KIND_LABEL[kind];
         out.push({ deckId: d.id, kind, sheet: sheetName(d.name + '_' + label, used), file: fileSafe(d.name) + '_' + label, rows });
       }
     }
@@ -361,7 +374,7 @@
   }
 
   const api = {
-    FORMAT, KINDS, WORD_HEADER, COLLOC_HEADER,
+    FORMAT, KINDS, KIND_LABEL, WORD_HEADER, COLLOC_HEADER, TERM_HEADER,
     get SCHEMA() { return _schema; },
     cleanDeck, cleanItem, cleanSettings, cleanJourney, repairDuplicateIds,
     buildBackup, detectFormat, parseBackup, planImport,

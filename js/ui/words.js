@@ -27,29 +27,29 @@ function renderWords() {
   const now = Date.now();
   const all = loadWords().filter(w => w.deckId === wordsDeckId);
   const st = new Map(all.map(w => [w, itemStatus(w, now)]));
-  const cnt = { all: all.length, word: 0, colloc: 0, due: 0, held: 0 };
-  all.forEach(w => { if (w.kind === 'colloc') cnt.colloc++; else cnt.word++; const k = st.get(w).key; if (k === 'due') cnt.due++; if (k === 'held') cnt.held++; });
-  const FILTERS = [['all', 'すべて'], ['word', '単語'], ['colloc', 'コロケ'], ['due', '復習待ち'], ['held', '保留中']];
+  const cnt = { all: all.length, word: 0, colloc: 0, term: 0, due: 0, held: 0 };
+  all.forEach(w => { cnt[CK.SRS.kindOf(w)]++; const k = st.get(w).key; if (k === 'due') cnt.due++; if (k === 'held') cnt.held++; });
+  const FILTERS = [['all', 'すべて'], ['word', '単語'], ['colloc', 'コロケ'], ['term', '用語'], ['due', '復習待ち'], ['held', '保留中']];
   document.getElementById('word-filters').innerHTML = FILTERS.filter(([k]) => k === 'all' || cnt[k] > 0 || wordsFilter === k)
     .map(([k, label]) => `<button class="chip" aria-pressed="${wordsFilter === k}" onclick="setWordsFilter('${k}')">${label}${(k === 'due' || k === 'held') ? `<span class="n">${cnt[k]}</span>` : ''}</button>`).join('');
 
   const q = normalizeKey(document.getElementById('word-search').value);
-  const hay = w => (w.kind === 'colloc' ? [w.phrase, w.trans, w.example, w.head, w.memo] : [w.word, w.trans, w.memo]).filter(Boolean).join(' ');
-  const pass = w => wordsFilter === 'all' || (wordsFilter === 'word' && w.kind !== 'colloc') || (wordsFilter === 'colloc' && w.kind === 'colloc') || st.get(w).key === wordsFilter;
+  const hay = w => (w.kind === 'colloc' ? [w.phrase, w.trans, w.example, w.head, w.memo] : w.kind === 'term' ? [w.term, w.trans, w.memo] : [w.word, w.trans, w.memo]).filter(Boolean).join(' ');
+  const pass = w => wordsFilter === 'all' || CK.SRS.kindOf(w) === wordsFilter || st.get(w).key === wordsFilter;
   const list = all.filter(w => pass(w) && (!q || normalizeKey(hay(w)).includes(q)));
   document.getElementById('words-title').textContent = deck.name;
   document.getElementById('words-count').textContent = (q || wordsFilter !== 'all') ? `${list.length} / ${all.length} 項目` : `${all.length} 項目`;
 
   const rows = list.slice(0, wordsShown).map(w => {
-    const isC = w.kind === 'colloc';
-    const title = isC ? CK.Colloc.parse(w.phrase).parts.map(p => p.blank ? `<mark class="wr-blank">${esc(p.text)}</mark>` : esc(p.text)).join('') : esc(w.word);
-    const bad = isC && !CK.Colloc.isValid(w) ? '<span class="wr-flag">空欄なし</span>' : '';
+    const isC = w.kind === 'colloc', isT = w.kind === 'term';
+    const title = isC ? CK.Colloc.parse(w.phrase).parts.map(p => p.blank ? `<mark class="wr-blank">${esc(p.text)}</mark>` : esc(p.text)).join('') : isT ? esc(CK.Term.parse(w.term).main) : esc(w.word);
+    const bad = isC && !CK.Colloc.isValid(w) ? '<span class="wr-flag">空欄なし</span>' : isT && !CK.Term.isValid(w) ? '<span class="wr-flag">用語か説明なし</span>' : '';
     const s = st.get(w);
     // 行に出す状態は「いま手を付けるべきもの」だけ（復習待ち・保留中）。「未学習」「次回◯日後」は、編集の画面を開けば足りる
     const state = s.key === 'due' ? '<span class="wr-state due">復習待ち</span>' : s.key === 'held' ? '<span class="wr-state held">保留中</span>' : '';
     const id = esc(w.id);
     return `<div class="word-row${w.held ? ' held' : ''}" role="button" tabindex="0" data-id="${id}" onclick="openWordModal(this.dataset.id)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openWordModal(this.dataset.id)}">`
-      + `<div class="wr-main"><div class="wr-word ${isC || isLatin(w.word) ? 'lat' : 'ja'}">${title}${bad}</div><div class="wr-trans">${esc(w.trans)}</div></div>${state}`
+      + `<div class="wr-main"><div class="wr-word ${isC || isLatin(isT ? CK.Term.parse(w.term).main : w.word) ? 'lat' : 'ja'}">${title}${bad}</div><div class="wr-trans">${esc(w.trans)}</div></div>${state}`
       + (w.held ? `<button class="btn ghost sm" data-id="${id}" onclick="event.stopPropagation();releaseHeld(this.dataset.id)">戻す</button>` : '') + `</div>`;
   }).join('');
   const more = list.length > wordsShown ? `<button class="btn jr-more" onclick="moreWords()">さらに表示（残り ${list.length - wordsShown} 件）</button>` : '';
@@ -69,9 +69,11 @@ function releaseHeld(id) {
 
 /* ---- 追加・編集（単語／コロケ） ---- */
 function setEditKind(kind) {
-  editKind = kind === 'colloc' ? 'colloc' : 'word';
+  editKind = kind === 'colloc' ? 'colloc' : kind === 'term' ? 'term' : 'word';
   document.querySelectorAll('#edit-kind .seg-item').forEach(b => { const on = b.dataset.kind === editKind; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   document.getElementById('fg-word').style.display = editKind === 'word' ? '' : 'none';
+  document.getElementById('fg-term').style.display = editKind === 'term' ? '' : 'none';
+  document.getElementById('trans-label').textContent = editKind === 'term' ? '説明' : '意味';
   document.getElementById('fg-colloc').style.display = editKind === 'colloc' ? '' : 'none';
   document.getElementById('fg-colloc-opt').style.display = editKind === 'colloc' ? '' : 'none';
   document.getElementById('opt-more-label').textContent = editKind === 'colloc' ? '例文・見出し語・メモ' : 'メモ';
@@ -81,7 +83,8 @@ function openWordModal(id) {
   const w = id != null ? loadWords().find(x => String(x.id) === String(id)) : null;
   editingWordId = w ? w.id : null;
   document.getElementById('word-modal-title').textContent = w ? '項目を編集' : '項目を追加';
-  document.getElementById('word-in').value = w && w.kind !== 'colloc' ? w.word : '';
+  document.getElementById('word-in').value = w && CK.SRS.kindOf(w) === 'word' ? w.word : '';
+  document.getElementById('term-in').value = w && w.kind === 'term' ? w.term : '';
   document.getElementById('phrase-in').value = w && w.kind === 'colloc' ? w.phrase : '';
   document.getElementById('example-in').value = w && w.kind === 'colloc' ? (w.example || '') : '';
   document.getElementById('head-in').value = w && w.kind === 'colloc' ? (w.head || '') : '';
@@ -94,8 +97,9 @@ function openWordModal(id) {
   setEditKind(w ? w.kind : (editKind || 'word'));
   document.getElementById('opt-more').open = !!(w && (w.memo || w.example || w.head));   // 入っているものがあれば、開いて見せる
   openModal('modal-word');
-  setTimeout(() => document.getElementById(editKind === 'colloc' ? 'phrase-in' : 'word-in').focus({ preventScroll: true }), 80);
+  setTimeout(() => document.getElementById(editFocusId()).focus({ preventScroll: true }), 80);
 }
+const editFocusId = () => (editKind === 'colloc' ? 'phrase-in' : editKind === 'term' ? 'term-in' : 'word-in');
 /** 選んだ範囲を {{ }} で囲む（範囲が無ければ {{ }} を入れる） */
 function wrapBlank() {
   const el = document.getElementById('phrase-in');
@@ -136,6 +140,12 @@ function saveWord(keepOpen) {
     title = CK.Colloc.parse(phrase).full;
     if (old) { Object.assign(old, { phrase, trans, memo, updatedAt: Date.now() }); if (example) old.example = example; else delete old.example; if (head) old.head = head; else delete old.head; }
     else words.push(makeItem(wordsDeckId, 'colloc', { phrase, trans, memo, example, head }));
+  } else if (editKind === 'term') {
+    const term = document.getElementById('term-in').value.trim();
+    if (!term || !trans) { toast('用語と説明は必須です'); return; }
+    title = CK.Term.parse(term).main;
+    if (old) Object.assign(old, { term, trans, memo, updatedAt: Date.now() });
+    else words.push(makeItem(wordsDeckId, 'term', { term, trans, memo }));
   } else {
     const word = document.getElementById('word-in').value.trim();
     if (!word || !trans) { toast('単語と意味は必須です'); return; }
@@ -145,10 +155,10 @@ function saveWord(keepOpen) {
   }
   saveWords(words);
   if (keepOpen && !old) {      // 続けて入力する: 種類は残し、入力欄だけ空にする
-    ['word-in', 'phrase-in', 'example-in', 'head-in', 'trans-in', 'memo-in'].forEach(i => { document.getElementById(i).value = ''; });
+    ['word-in', 'term-in', 'phrase-in', 'example-in', 'head-in', 'trans-in', 'memo-in'].forEach(i => { document.getElementById(i).value = ''; });
     renderEditPreview(); renderWords();
     toast(`「${title}」を追加しました`);
-    document.getElementById(editKind === 'colloc' ? 'phrase-in' : 'word-in').focus({ preventScroll: true });
+    document.getElementById(editFocusId()).focus({ preventScroll: true });
     return;
   }
   closeModal('modal-word');

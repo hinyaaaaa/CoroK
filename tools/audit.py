@@ -72,7 +72,7 @@ shell_all = [strip_q(u) for u in shell]
 check('index.html' in shell_all and 'styles.css' in shell_all, 'sw.js SHELL に index.html / styles.css がある')
 
 # ---- 4. 保存先の名前（接頭辞） ---------------------------------------------
-code_files = ['js/core/colloc.js', 'js/core/srs.js', 'js/core/budget.js', 'js/core/daily.js', 'js/core/io.js', 'js/core/snapshot.js', 'js/legacy/app.js', 'js/ui/kit.js', 'js/ui/home.js', 'js/ui/session.js', 'js/ui/arrival.js', 'js/ui/journal.js', 'js/ui/words.js', 'js/ui/data.js', 'js/ui/settings.js', 'js/ui/boot.js', 'scenery.js', 'js/sync/sync.js', 'js/sync/sync-firebase.js', 'js/sync/sync-core.js', 'sw.js', 'js/core/version.js']
+code_files = ['js/core/colloc.js', 'js/core/learn.js', 'js/core/term.js', 'js/core/srs.js', 'js/core/budget.js', 'js/core/daily.js', 'js/core/io.js', 'js/core/snapshot.js', 'js/legacy/app.js', 'js/ui/kit.js', 'js/ui/home.js', 'js/ui/session.js', 'js/ui/arrival.js', 'js/ui/journal.js', 'js/ui/words.js', 'js/ui/data.js', 'js/ui/settings.js', 'js/ui/boot.js', 'scenery.js', 'js/sync/sync.js', 'js/sync/sync-firebase.js', 'js/sync/sync-core.js', 'sw.js', 'js/core/version.js']
 pat_ls = re.compile(r"(?:localStorage|sessionStorage)\.(?:get|set|remove)Item\(\s*'([^']+)'|\bLS\.(?:get|set)\(\s*'([^']+)'|_KEY\s*=\s*'([^']+)'|PREFIX\s*=\s*'([^']+)'|KEY_[A-Z]+\s*=\s*'([^']+)'")
 ALLOWED_FOREIGN = {'temper-firebase-config', 'temper-sync-email'}   # 「Temperと同じ設定を使う」で読むだけ
 bad_keys = []

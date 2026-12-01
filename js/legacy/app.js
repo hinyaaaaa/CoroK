@@ -90,37 +90,54 @@ const LS_TODAY = 'cr_today', LS_STREAK = 'cr_streak', LS_QSTATS = 'cr_qstats', L
 const loadToday = () => CK.Daily.rollover(LS.get(LS_TODAY), Date.now());
 const loadStreak = () => LS.get(LS_STREAK) || { last: '', count: 0 };
 const loadQStats = () => LS.get(LS_QSTATS) || {};
-function bumpQStats(format, ms) {
+/** 回答時間の実績。format ごとの平均（想定時間用）と、正解したときのその人の速さ（採点の基準用。js/core/learn.js） */
+function bumpQStats(format, ms, speed) {
   const st = loadQStats();
   const s = st[format] || { n: 0, sec: 0 };
   s.n += 1; s.sec += Math.min(120, Math.max(1, ms / 1000));
   if (s.n > 400) { s.n = Math.round(s.n / 2); s.sec = s.sec / 2; }   // 古い実績の比重を下げる
-  st[format] = s; LS.set(LS_QSTATS, st);
+  st[format] = s;
+  if (speed) st['speed:' + format] = CK.Learn.nextSpeed(st, format, Math.min(120000, ms), speed);
+  LS.set(LS_QSTATS, st);
+}
+/** 問題を読むのにかかる文字数のめやす（長い説明の問題は、基準の時間を長くする） */
+function questionLoad(q) {
+  const len = s => Array.from(String(s || '')).length;
+  let prompt;
+  if (q.kind === 'colloc') prompt = len(q.head) + len(q.trans) + (q.segs ? q.segs.reduce((a, s) => a + len(s.text), 0) : 0);
+  else prompt = len(q.text);
+  const ch = q.format === 'choice' && q.choices ? q.choices.reduce((a, c) => a + len(c), 0) * 0.5 : 0;
+  return Math.max(1, Math.round(prompt + ch));
 }
 const learnLimits = () => CK.Budget.limits(loadSettings());
 function planFor(deckId) {
-  return CK.Budget.plan({ items: loadWords(), deckId, settings: loadSettings(), today: loadToday(), format: getFormat(deckId), stats: loadQStats() });
+  return CK.Budget.plan({ items: loadWords(), deckId, settings: loadSettings(), today: loadToday(), formatPref: getFormat(deckId), kind: getKind(deckId), stats: loadQStats() });
 }
 /** 単語帳の数え方: 項目数・復習待ちのカード数・定着の割合（安定性 21 日以上のカード） */
-function deckStats(deckId, items, now) {
+function deckStats(deckId, items, now, only) {
   const mine = items.filter(w => String(w.deckId) === String(deckId));
-  let cards = 0, due = 0, strong = 0, held = 0, colloc = 0;
+  let cards = 0, due = 0, strong = 0, held = 0, colloc = 0, term = 0;
+  const kinds = { word: 0, colloc: 0, term: 0 };
   for (const it of mine) {
+    const kd = CK.SRS.kindOf(it);
     if (it.held) { held++; continue; }
     if (it.kind === 'colloc') { colloc++; if (!CK.Colloc.isValid(it)) continue; }
+    if (it.kind === 'term') { term++; if (!CK.Term.isValid(it)) continue; }
+    kinds[kd]++;
+    if (only && kd !== only) continue;       // 種類を選んでいるときは、その種類のカードだけ数える
     for (const k of CK.SRS.keysOf(it)) {
       cards++;
       const s = CK.SRS.stored(it, k, now);
       if (s && s.state !== 0) { if (s.due <= now) due++; if ((s.stability || 0) >= 21) strong++; }
     }
   }
-  return { items: mine.length, cards, due, strong, held, colloc, mastered: cards ? Math.round(strong / cards * 100) : 0 };
+  return { items: mine.length, cards, due, strong, held, colloc, term, kinds, mastered: cards ? Math.round(strong / cards * 100) : 0 };
 }
-const itemTitle = w => (w.kind === 'colloc' ? CK.Colloc.parse(w.phrase).full || w.phrase : w.word) || '';
+const itemTitle = w => (w.kind === 'colloc' ? CK.Colloc.parse(w.phrase).full || w.phrase : w.kind === 'term' ? CK.Term.parse(w.term).main : w.word) || '';
 function makeItem(deckId, kind, f) {
   const t = Date.now();
   const base = { id: newWordId(), deckId, kind, trans: f.trans, memo: f.memo || '', createdAt: t, updatedAt: t };
-  if (kind === 'colloc') { base.phrase = f.phrase; if (f.example) base.example = f.example; if (f.head) base.head = f.head; } else base.word = f.word;
+  if (kind === 'colloc') { base.phrase = f.phrase; if (f.example) base.example = f.example; if (f.head) base.head = f.head; } else if (kind === 'term') base.term = f.term; else base.word = f.word;
   return base;
 }
 let _audio = null;
@@ -138,7 +155,9 @@ function playTone(ok) {
 const daysUntil = ts => Math.max(0, Math.ceil((ts - Date.now()) / 86400000));
 
 
-const DECK_OPT_DEFAULT = { optMode: 'due', optRand: 20, optDue: 0, optDir: 'm2w', optFmt: 'choice' };
+/* 答え方（optFmt）と単語の向き（optDir）の既定は 'auto'＝システムが記録から決める（js/core/learn.js）。
+   出題する種類（optKind）は 'all' | 'word' | 'colloc' | 'term' */
+const DECK_OPT_DEFAULT = { optMode: 'due', optRand: 20, optDue: 0, optDir: 'auto', optFmt: 'auto', optKind: 'all' };
 function getDeckOpt(deckId, key) {
   const d = loadDecks().find(x => x.id === deckId);
   const v = d ? d[key] : undefined;
@@ -157,9 +176,16 @@ function getRandomCount(deckId) { const n = getDeckOpt(deckId, 'optRand'); retur
 // 「復習する語」の出題数。0 = 復習待ちの全部
 function getDueCount(deckId) { const n = getDeckOpt(deckId, 'optDue'); return (typeof n === 'number' && n >= 0) ? n : 0; }
 
-function getDirection(deckId) { return getDeckOpt(deckId, 'optDir') === 'w2m' ? 'w2m' : 'm2w'; }
+function getDirection(deckId) { const v = getDeckOpt(deckId, 'optDir'); return v === 'm2w' || v === 'w2m' ? v : 'auto'; }
 
-function getFormat(deckId) { return getDeckOpt(deckId, 'optFmt') === 'input' ? 'input' : 'choice'; }
+function getFormat(deckId) { const v = getDeckOpt(deckId, 'optFmt'); return v === 'choice' || v === 'input' ? v : 'auto'; }
+
+/** 出題する種類。選んだ種類の項目がもう無いときは「すべて」に戻す（切り替えの表示が出ない単語帳で、出題が空になるのを防ぐ） */
+function getKind(deckId) {
+  const v = getDeckOpt(deckId, 'optKind');
+  if (v !== 'word' && v !== 'colloc' && v !== 'term') return 'all';
+  return loadWords().some(w => w.deckId === deckId && CK.SRS.kindOf(w) === v) ? v : 'all';
+}
 
 
 /* ============================================================
@@ -169,7 +195,8 @@ function getFormat(deckId) { return getDeckOpt(deckId, 'optFmt') === 'input' ? '
    自由に練習は、場所を動かさない（記録にも残さない）。
    ============================================================ */
 let qCards = [], qIdx = 0, qOk = 0, qNg = 0, qInputs = [], qDeckId = null;
-let qMode = 'due', qDirection = 'm2w', qFormat = 'choice', qQ = null, qAnswered = false, qCardFormat = 'choice';
+let qMode = 'due', qDirection = 'auto', qFormat = 'auto', qKind = 'all', qQ = null, qAnswered = false, qCardFormat = 'choice';
+let qHiddenMs = 0, qHiddenAt = 0;   // このカードの表示中に、画面が裏に回っていた時間（回答時間の採点から外すため）
 let qCardShownAt = 0; // このカードが表示された時刻(ms) — 回答時間から難易度を自動判定するために使う
 let qAdvanceTimer = null; // 正解後の自動送りタイマーのID。二重発火・カード飛ばし防止のため常に管理する
 let qNewN = 0, qRevN = 0, qIntervals = [];
@@ -194,6 +221,8 @@ const cardId = c => String(c.itemId) + ':' + c.key;
 const holdOnWrong = () => loadSettings().wrongHold !== false;
 
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (!qHiddenAt) qHiddenAt = Date.now(); }
+  else if (qHiddenAt) { if (!qAnswered) qHiddenMs += Date.now() - qHiddenAt; qHiddenAt = 0; }
   if (document.hidden && qAdvanceTimer) {
     clearTimeout(qAdvanceTimer); qAdvanceTimer = null;
     if (qAnswered) document.getElementById('q-next-btn').style.display = '';
@@ -215,7 +244,7 @@ document.addEventListener('keydown', (e) => {
 
 const saveSession = () => {
   if (qDeckId == null) return;
-  LS.set(SESSION_KEY, { deckId: qDeckId, mode: qMode, direction: qDirection, format: qFormat, cards: qCards, idx: qIdx, ok: qOk, ng: qNg, orig: qOrig, done: [...qDone], newN: qNewN, revN: qRevN, ints: qIntervals, from: qFromIdx, to: qToIdx, res: qRes, at: Date.now() });
+  LS.set(SESSION_KEY, { deckId: qDeckId, mode: qMode, direction: qDirection, format: qFormat, kind: qKind, cards: qCards, idx: qIdx, ok: qOk, ng: qNg, orig: qOrig, done: [...qDone], newN: qNewN, revN: qRevN, ints: qIntervals, from: qFromIdx, to: qToIdx, res: qRes, at: Date.now() });
 };
 const clearSession = () => { localStorage.removeItem(SESSION_KEY); localStorage.removeItem('cr_session'); };
 const loadSession = () => LS.get(SESSION_KEY);
@@ -223,45 +252,47 @@ const loadSession = () => LS.get(SESSION_KEY);
 function resumableSession(deckId, modeOverride) {
   const s = loadSession();
   if (!s || s.deckId !== deckId || !Array.isArray(s.cards) || !(s.idx < s.cards.length)) return null;
-  if (s.mode !== (modeOverride || getMode(deckId)) || s.direction !== getDirection(deckId) || s.format !== getFormat(deckId)) return null;
+  if (s.mode !== (modeOverride || getMode(deckId)) || s.direction !== getDirection(deckId) || s.format !== getFormat(deckId) || (s.kind || 'all') !== getKind(deckId)) return null;
   return s;
 }
 
-// 同じ単語帳内の他の単語から、正解と重複しないダミー選択肢を最大count件集める
+// 同じ単語帳内の他の単語から、正解と重複しない・長さと文字種が近いダミー選択肢を最大count件集める
 function getDistractors(deckId, excludeId, field, correctVal, count) {
-  const pool = loadWords().filter(w => w.deckId === deckId && w.kind !== 'colloc' && String(w.id) !== String(excludeId));
-  const seen = new Set([normalizeKey(correctVal)]);
-  const candidates = [];
-  shuffle([...pool]).forEach(w => {
-    const val = String((w[field] || '')).trim();
-    const key = normalizeKey(val);
-    if (val && !seen.has(key)) { seen.add(key); candidates.push(val); }
-  });
-  return candidates.slice(0, count);
+  const pool = loadWords().filter(w => w.deckId === deckId && CK.SRS.kindOf(w) === 'word' && String(w.id) !== String(excludeId));
+  return CK.Learn.pickSimilar(correctVal, pool.map(w => String(w[field] || '').trim()).filter(Boolean), count);
 }
 
-/** 1枚のカード（項目＋種類）から、画面に出す問題を作る。項目が消えていたら null */
+/** 1枚のカード（項目＋種類）から、画面に出す問題を作る。項目が消えていたら null。
+    答え方（4択／入力）と単語の向きは、その問題の学習の段階から自動で決まる（設定で固定もできる） */
 function buildQuestion(card) {
   const all = loadWords();
   const it = all.find(x => String(x.id) === String(card.itemId));
   if (!it) return null;
-  if (it.kind === 'colloc') {
-    const q = CK.Colloc.build(it, card.key, { pool: all.filter(w => w.deckId === it.deckId), format: qFormat });
-    if (q) q.item = it;
-    return q;
-  }
-  const promptField = qDirection === 'w2m' ? 'word' : 'trans';
-  const answerField = qDirection === 'w2m' ? 'trans' : 'word';
+  const st = CK.SRS.stored(it, card.key, Date.now());
+  const format = CK.Learn.formatFor(it, card.key, st, qFormat);
+  const pool = all.filter(w => w.deckId === it.deckId);
+  let q;
+  if (it.kind === 'colloc') q = CK.Colloc.build(it, card.key, { pool, format });
+  else if (it.kind === 'term') q = CK.Term.build(it, card.key, { pool, format });
+  else q = buildWordQuestion(it, st, format);
+  if (q) { q.item = it; q.stage = CK.Learn.stage(it, card.key, st); }
+  return q;
+}
+function buildWordQuestion(it, st, wantFormat) {
+  const dir = CK.Learn.directionFor(it, 'main', st, qDirection, wantFormat);
+  const promptField = dir === 'w2m' ? 'word' : 'trans';
+  const answerField = dir === 'w2m' ? 'trans' : 'word';
   const correct = String(it[answerField] || '').trim();
-  let format = qFormat, choices = null;
+  let format = wantFormat, choices = null;
   if (format === 'choice') {
     const ds = getDistractors(it.deckId, it.id, answerField, correct, 3);
     if (ds.length >= 3) choices = shuffle([correct, ...ds]); else format = 'input';   // 選択肢が足りない語だけ入力式
   }
-  return { kind: 'word', key: 'main', itemId: it.id, label: qDirection === 'w2m' ? '単語' : '意味', text: it[promptField] || '', correct, display: correct, format, choices, memo: it.memo || '', item: it, placeholder: qDirection === 'w2m' ? '意味を入力' : '単語を入力' };
+  return { kind: 'word', key: 'main', itemId: it.id, dir, label: dir === 'w2m' ? '単語' : '意味', text: it[promptField] || '', correct, display: correct, format, choices, memo: it.memo || '', placeholder: dir === 'w2m' ? '意味を入力' : '単語を入力' };
 }
 /** 正誤の判定。vals: 入力欄の値の配列、または選んだ選択肢（文字列） */
 function judgeQ(q, vals) {
+  if (q.kind === 'term') return CK.Term.judge(q, vals);
   if (q.kind === 'word') return isAnswerCorrect(Array.isArray(vals) ? vals[0] : vals, q.correct);
   if (q.key === 'pick') return CK.Colloc.judge(q, Array.isArray(vals) ? vals[0] : vals);
   return CK.Colloc.judge(q, Array.isArray(vals) && vals.length === 1 ? vals[0] : vals);
@@ -273,12 +304,13 @@ function startQuizDeck(deckId, forceNew, modeOverride) {
   const mode = modeOverride || getMode(deckId);
   const direction = getDirection(deckId);
   const format = getFormat(deckId);
+  const kind = getKind(deckId);
   try { localStorage.setItem(LAST_DECK_KEY, String(deckId)); } catch (e) { /* 覚えられなくても続ける */ }
 
   if (!forceNew) {
     const s = resumableSession(deckId, mode);
     if (s) {
-      qMode = mode; qDirection = direction; qFormat = format;
+      qMode = mode; qDirection = direction; qFormat = format; qKind = kind;
       qCards = s.cards; qIdx = Math.min(s.idx, qCards.length); qOk = s.ok || 0; qNg = s.ng || 0;
       qOrig = Array.isArray(s.orig) && s.orig.length ? s.orig : [...new Set(qCards.map(cardId))];
       qDone = new Set((s.done || []).map(String));
@@ -302,13 +334,13 @@ function startQuizDeck(deckId, forceNew, modeOverride) {
     cards = plan.cards.map(c => ({ itemId: c.itemId, key: c.key, bucket: c.bucket }));
     if (!cards.length) { toast('今日の旅程は終わっています。「自由に練習」もお試しください'); return; }
   } else {
-    const items = loadWords().filter(w => String(w.deckId) === String(deckId) && !w.held && (w.kind !== 'colloc' || CK.Colloc.isValid(w)));
+    const items = loadWords().filter(w => String(w.deckId) === String(deckId) && !w.held && (kind === 'all' || CK.SRS.kindOf(w) === kind) && (w.kind !== 'colloc' || CK.Colloc.isValid(w)) && (w.kind !== 'term' || CK.Term.isValid(w)));
     cards = shuffle(items.map(w => { const ks = CK.SRS.keysOf(w); return { itemId: w.id, key: ks[Math.floor(Math.random() * ks.length)], bucket: 'practice' }; }));
     const count = getRandomCount(deckId);
     if (count > 0) cards = cards.slice(0, count);
     if (!cards.length) { toast('この単語帳に項目がありません'); return; }
   }
-  qMode = mode; qDirection = direction; qFormat = format;
+  qMode = mode; qDirection = direction; qFormat = format; qKind = kind;
   qCards = cards; qIdx = 0; qOk = 0; qNg = 0; qNewN = 0; qRevN = 0; qIntervals = []; qRes = [];
   qOrig = [...new Set(qCards.map(cardId))];
   qDone = new Set();
@@ -359,6 +391,7 @@ function loadCard() {
   qInputs = buildAnswerUI(area, q);
   updateProgress();
   qCardShownAt = Date.now();
+  qHiddenMs = 0; qHiddenAt = document.hidden ? qCardShownAt : 0;
   setTimeout(() => qInputs[0] && qInputs[0].focus({ preventScroll: true }), 60);
 }
 
@@ -431,8 +464,12 @@ function handleAnswered(correct) {
     return;
   }
 
-  const grade = autoGrade(elapsed, qCardFormat, String(q.display).length);
-  const res = applyGrade(card, grade, elapsed, true);
+  // 評価（Hard/Good/Easy）は、回答にかかった時間から自動で決める。ユーザーには自己評価を入力させない
+  const hiddenMs = qHiddenMs + (qHiddenAt ? Date.now() - qHiddenAt : 0);
+  const before = CK.SRS.stored(q.item, card.key, Date.now());
+  const meta = { readLen: questionLoad(q), answerLen: String(q.display).length, hiddenMs };
+  const grade = CK.Learn.autoGrade(Object.assign({ ms: elapsed, format: qCardFormat, stats: loadQStats(), prevStability: before ? before.stability || 0 : 0, isNew: !before || before.state === 0 }, meta));
+  const res = applyGrade(card, grade, elapsed, true, meta);
   showFeedback({ ok: true, q, grade, interval: res && res.interval > 0 ? res.interval : 0 });
   qOk++;
   document.getElementById('q-ok').textContent = qOk;
@@ -442,27 +479,8 @@ function handleAnswered(correct) {
   scheduleAdvance(q.kind === 'colloc' ? 1400 : 650);
 }
 
-/**
- * 回答にかかった時間から、Again 以外の Hard/Good/Easy を自動推定する（FSRS の 2/3/4 に対応）。
- * 4択は「見て即座に選べたか」、入力式は「正解の長さに対してどれだけ早く打てたか」で判定基準を変える。
- */
-function autoGrade(elapsedMs, format, answerLen) {
-  let easyT, hardT;
-  if (format === 'choice') {
-    easyT = 2500;
-    hardT = 10000;
-  } else {
-    const base = 1200 + 260 * Math.max(1, answerLen);
-    easyT = base * 0.55;
-    hardT = base * 2.4;
-  }
-  if (elapsedMs <= easyT) return 4; // Easy
-  if (elapsedMs <= hardT) return 3; // Good
-  return 2; // Hard
-}
-
 /** 1回分の採点を保存し、今日の集計に足す。自由に練習のときは何も記録しない。戻り値: { interval } */
-function applyGrade(card, grade, elapsed, correct) {
+function applyGrade(card, grade, elapsed, correct, meta) {
   if (qMode !== 'due') return null;
   const words = loadWords();
   const it = words.find(x => String(x.id) === String(card.itemId));
@@ -480,7 +498,7 @@ function applyGrade(card, grade, elapsed, correct) {
   t.seconds += Math.min(120, Math.max(1, elapsed / 1000));
   LS.set(LS_TODAY, t);
   LS.set(LS_STREAK, CK.Daily.bumpStreak(loadStreak(), t.date));
-  bumpQStats(qCardFormat, elapsed);
+  bumpQStats(qCardFormat, elapsed, correct && meta && !(meta.hiddenMs > 800) ? meta : null);
   if (card.bucket === 'new') qNewN++; else qRevN++;
   if (correct) qIntervals.push(res.interval);
   return res;

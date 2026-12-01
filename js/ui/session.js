@@ -29,7 +29,10 @@ function renderPrompt(q) {
   L.textContent = q.label;
   const memo = document.getElementById('q-memo');
   if (q.memo) { memo.textContent = q.memo; memo.style.display = ''; } else { memo.textContent = ''; memo.style.display = 'none'; }
-  if (q.kind === 'word') { P.className = 'sentence-text ' + langClass(q.text); P.textContent = q.text; return; }
+  if (q.kind === 'word' || q.kind === 'term') {
+    P.className = 'sentence-text ' + langClass(q.text) + (Array.from(q.text).length > 16 ? ' long' : '');   // 長い説明は小さめの文字で
+    P.textContent = q.text; return;
+  }
   P.className = 'sentence-text colloc';
   const slot = '<span class="blank-slot" aria-label="空欄">＿＿＿</span>';
   const head = q.head ? `<div class="q-head">${esc(q.head)}</div>` : '';
@@ -63,7 +66,7 @@ function buildAnswerUI(area, q) {
   }
   const wrap = document.createElement('div');
   wrap.className = 'input-answer-wrap';
-  const n = q.kind === 'word' || q.key === 'pick' ? 1 : q.answers.length;
+  const n = q.kind === 'word' || q.kind === 'term' || q.key === 'pick' ? 1 : q.answers.length;
   const inputs = [];
   const lat = isLatin(q.display) ? ' lat' : '';
   for (let i = 0; i < n; i++) {
@@ -72,7 +75,7 @@ function buildAnswerUI(area, q) {
     inp.setAttribute('autocapitalize', 'none'); inp.setAttribute('autocorrect', 'off');
     inp.setAttribute('enterkeyhint', i < n - 1 ? 'next' : 'done');
     inp.setAttribute('aria-label', n > 1 ? `空欄 ${i + 1}` : '答え');
-    inp.placeholder = q.kind === 'word' ? q.placeholder : q.key === 'pick' ? 'フレーズ全体を入力' : (n > 1 ? `空欄 ${i + 1}` : '空欄に入る語句');
+    inp.placeholder = q.kind === 'term' ? '用語を入力' : q.kind === 'word' ? q.placeholder : q.key === 'pick' ? 'フレーズ全体を入力' : (n > 1 ? `空欄 ${i + 1}` : '空欄に入る語句');
     inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.isComposing) return; if (i < n - 1) { e.preventDefault(); inputs[i + 1].focus(); } else checkAnswer(); });
     inputs.push(inp); wrap.appendChild(inp);
   }

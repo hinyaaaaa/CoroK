@@ -2,7 +2,7 @@
 const path = require('path');
 globalThis.FSRS = require(path.join(__dirname, '..', 'vendor', 'ts-fsrs.umd.js'));
 const root = path.join(__dirname, '..', 'js', 'core');
-const C = require(path.join(root, 'colloc.js')), SRS = require(path.join(root, 'srs.js')), B = require(path.join(root, 'budget.js')), D = require(path.join(root, 'daily.js'));
+const C = require(path.join(root, 'colloc.js')), Learn = require(path.join(root, 'learn.js')), Term = require(path.join(root, 'term.js')), SRS = require(path.join(root, 'srs.js')), B = require(path.join(root, 'budget.js')), D = require(path.join(root, 'daily.js'));
 let pass = 0, fail = 0;
 const ok = (c, n, x) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + n + (x !== undefined ? '  ' + (typeof x === 'string' ? x : JSON.stringify(x)) : '')); };
 const DAY = 86400000, NOW = Date.parse('2026-11-25T12:00:00+09:00');
