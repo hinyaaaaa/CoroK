@@ -53,7 +53,7 @@ p = plan([future], base); ok(p.cards.length === 0, '期限前の復習は出な�
 // 6. 同じ項目の別のキーは同じ回・同じ日に出さない
 const cs = many(5, newColl);
 p = plan(cs, { sessionSize: 20, newCardsPerDay: 50 });
-ok(p.cards.length === 5 && new Set(p.cards.map(c => c.itemId)).size === 5 && p.cards.every(c => c.key === 'recall'), 'コロケの新規は項目あたり 1種類（recall から）', p.cards.map(c => c.key));
+ok(p.cards.length === 5 && new Set(p.cards.map(c => c.itemId)).size === 5 && p.cards.every(c => c.key === 'recall'), 'コロケーションの新規は項目あたり 1種類（recall から）', p.cards.map(c => c.key));
 // recall を今日学習済み → 今日は cloze も出さない（翌日なら出る）
 const done = newColl(); SRS.grade(done, 'recall', 3, { now: NOW - 3600000, fuzz: false });
 done.srs.cloze = undefined; delete done.srs.cloze;
@@ -67,7 +67,7 @@ p = plan([wrong], { sessionSize: 20, newCardsPerDay: 50 }); ok(p.cards.length ==
 const held = newWord(); held.held = true;
 const bad = newColl(); bad.phrase = 'no blank';
 const other = newWord(); other.deckId = 2;
-p = plan([held, bad, other], base); ok(p.cards.length === 0, '保留・空欄の無いコロケ・別の単語帳は出さない');
+p = plan([held, bad, other], base); ok(p.cards.length === 0, '保留・空欄の無いコロケーション・別の単語帳は出さない');
 // 8. 想定時間
 p = plan(many(20, newWord), base, {}, { format: 'choice' });
 ok(p.estSeconds === 300 && p.estMinutes === 5, '選択式の既定 15秒×20問＝約5分', [p.estSeconds, p.estMinutes]);

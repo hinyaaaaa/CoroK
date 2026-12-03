@@ -77,10 +77,10 @@ with sync_playwright() as p:
     ok(len(st()['words']) == 1929, '確認の時点ではまだ書き換わらない')
     pg.click('#confirm-ok-btn'); pg.wait_for_timeout(600)
     s = st()
-    ok(len(s['decks']) == 1 and len(s['words']) == 3 and any(w.get('kind') == 'colloc' for w in s['words']), '置き換え後: ファイルの内容（コロケ項目も保存される）')
+    ok(len(s['decks']) == 1 and len(s['words']) == 3 and any(w.get('kind') == 'colloc' for w in s['words']), '置き換え後: ファイルの内容（コロケーション項目も保存される）')
     ok('dim' not in (json.loads(pg.evaluate("localStorage.getItem('cr_settings')")) or {}), '設定は置き換わるが、古い設定値（背景の暗さ）は読み捨てる')
     pg.evaluate("openDeckSheet()"); pg.wait_for_timeout(450)
-    ok(pg.evaluate("document.querySelectorAll('.deck-row').length") == 1 and '3 項目' in pg.inner_text('.deck-row') and 'コロケ 1' in pg.inner_text('.deck-row'), 'ホームに反映（コロケも項目に数える＝3 項目・コロケ 1）', pg.inner_text('.deck-row').replace('\n', ' '))
+    ok(pg.evaluate("document.querySelectorAll('.deck-row').length") == 1 and '3 項目' in pg.inner_text('.deck-row') and 'コロケーション 1' in pg.inner_text('.deck-row'), 'ホームに反映（コロケーションも項目に数える＝3 項目・コロケーション 1）', pg.inner_text('.deck-row').replace('\n', ' '))
 
     # 5. 控えから戻す
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(400)
@@ -139,13 +139,13 @@ with sync_playwright() as p:
     xl_path = os.path.join(TMP, 'in.xlsx'); wb = openpyxl.Workbook(); ws = wb.active; ws.title = '単語'
     ws.append(['No', '単語', '意味', 'メモ'])
     for i in range(1, 4): ws.append([i, f'xlword{i}', f'意味{i}', ''])
-    ws2 = wb.create_sheet('コロケ'); ws2.append(['No', 'フレーズ', '意味']); ws2.append([1, '{{make}} a decision', '決断する'])
+    ws2 = wb.create_sheet('コロケーション'); ws2.append(['No', 'フレーズ', '意味']); ws2.append([1, '{{make}} a decision', '決断する'])
     wb.save(xl_path)
     pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
     pg.set_input_files('#file-input', xl_path); pg.wait_for_timeout(1200)
     ok(pg.evaluate("typeof window.XLSX !== 'undefined'") and '3 語を取り込めます' in pg.inner_text('#preview-count'), 'Excel を選ぶと、その時に部品を読み込んで表を読める', pg.inner_text('#preview-count'))
     pg.click('#import-sheet-tabs button:nth-child(2)'); pg.wait_for_timeout(300)
-    ok('コロケーションの表' in pg.inner_text('#preview-count'), 'シートを切り替えられる（コロケ）', pg.inner_text('#preview-count'))
+    ok('コロケーションの表' in pg.inner_text('#preview-count'), 'シートを切り替えられる（コロケーション）', pg.inner_text('#preview-count'))
     pg.evaluate("clearImport()")
     big = os.path.join(TMP, 'big.csv'); open(big, 'wb').write(b'a,b\n' + b'x,y\n' * 2_500_000)
     pg.set_input_files('#file-input', big); pg.wait_for_timeout(500)

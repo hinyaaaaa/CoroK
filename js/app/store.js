@@ -25,6 +25,7 @@ const BUILD_ID = CK.VERSION;
   } else { try { sessionStorage.removeItem('cr_heal'); } catch (e) { /* 続行 */ } }
   window.addEventListener('error', (ev) => {
     if (!ev || !ev.message || (ev.target && ev.target !== window)) return;          // 画像などの読み込み失敗は対象外
+    if (ev.message === 'Script error.' && !ev.filename) { console.warn('[CoroK] 外部スクリプトのエラー（詳細なし）'); return; }   // 別のサイトのスクリプト由来で、CoroK では直せない・何も分からない
     if (document.getElementById('corok-fatal')) return;
     const box = document.createElement('div');
     box.id = 'corok-fatal'; box.setAttribute('role', 'alert');
@@ -171,7 +172,7 @@ const daysUntil = ts => Math.max(0, Math.ceil((ts - Date.now()) / 86400000));
 
 
 /* 答え方（optFmt）と単語の向き（optDir）の既定は 'auto'＝システムが記録から決める（js/core/learn.js）。
-   学習のモード（optKind）は 'memo'（暗記＝単語＋用語）| 'colloc'（コロケ）。未設定のときは、項目の多いほう */
+   学習のモード（optKind）は 'memo'（暗記＝単語＋用語）| 'colloc'（コロケーション）。未設定のときは、項目の多いほう */
 const DECK_OPT_DEFAULT = { optMode: 'due', optRand: 20, optDue: 0, optDir: 'auto', optFmt: 'auto', optKind: '' };
 function getDeckOpt(deckId, key) {
   const d = loadDecks().find(x => x.id === deckId);
@@ -195,7 +196,7 @@ function getDirection(deckId) { const v = getDeckOpt(deckId, 'optDir'); return v
 
 function getFormat(deckId) { const v = getDeckOpt(deckId, 'optFmt'); return v === 'choice' || v === 'input' ? v : 'auto'; }
 
-/** 学習のモード: 'memo'（暗記＝単語＋用語）か 'colloc'（コロケ）。選んでいなければ（古い値も含め）項目の多いほう */
+/** 学習のモード: 'memo'（暗記＝単語＋用語）か 'colloc'（コロケーション）。選んでいなければ（古い値も含め）項目の多いほう */
 function getKind(deckId) {
   if (window.__CK_LOAD_OVERRIDE && window.__CK_LOAD_OVERRIDE.kind) return window.__CK_LOAD_OVERRIDE.kind;   // テスト専用（種類を混ぜた出題を確かめる）
   const v = getDeckOpt(deckId, 'optKind');

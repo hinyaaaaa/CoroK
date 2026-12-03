@@ -220,7 +220,7 @@ body.focus #toast{bottom:calc(32px + env(safe-area-inset-bottom))}
 .opt{margin-bottom:var(--s3)}
 .opt-label{font-size:13px;font-weight:500;color:var(--text-2);margin-bottom:var(--s2)}
 .seg{display:flex;gap:var(--s1);padding:var(--s1);border-radius:var(--r);background:var(--panel-2);border:1px solid var(--line)}
-.seg-item{flex:1;min-height:48px;padding:var(--s1) var(--s3);border:0;border-radius:7px;background:transparent;color:var(--text-2);cursor:pointer;font-weight:500;line-height:1.35}
+.seg-item{flex:1 1 auto;min-width:0;white-space:nowrap;min-height:48px;padding:var(--s1) var(--s2);border:0;border-radius:7px;background:transparent;color:var(--text-2);cursor:pointer;font-weight:500;line-height:1.35}
 .seg-item.active{background:var(--accent);color:var(--accent-ink);font-weight:700}
 .seg-sub{display:block;font-size:12px;font-weight:400}
 /* 出題する種類の切り替え（単語／コロケ／用語）。ホームの乗車券と「出発する」のあいだ */

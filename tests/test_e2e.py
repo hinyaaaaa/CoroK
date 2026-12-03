@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通し検査（実ブラウザ）: コロケの追加・取り込み → 今日の旅程 → 3種類の出題と採点 → FSRS の保存 →
+"""通し検査（実ブラウザ）: コロケーションの追加・取り込み → 今日の旅程 → 3種類の出題と採点 → FSRS の保存 →
 間違えた問題の再出題 → 1日の量 → 保留 → 旅の手帳・cr_daily。使い方: python3 tests/test_e2e.py"""
 import functools, http.server, json, os, socketserver, tempfile, threading, time
 from playwright.sync_api import sync_playwright
@@ -75,7 +75,7 @@ with sync_playwright() as p:
     ok('6' in home and pg.evaluate("document.querySelectorAll('#home-today .dots i').length") == 6, 'ホーム: 今日の旅程（6問＝印が6つ）', home.replace('\n', ' '))
     pg.evaluate("openDeckSheet()"); pg.wait_for_timeout(450)
     row = pg.inner_text('.deck-row')
-    ok('11 項目' in row and 'コロケ 6' in row and '復習 2' in row, 'ホーム: 項目数・コロケ数・復習待ち', row.replace('\n', ' '))
+    ok('11 項目' in row and 'コロケーション 6' in row and '復習 2' in row, 'ホーム: 項目数・コロケーション数・復習待ち', row.replace('\n', ' '))
     pg.keyboard.press('Escape'); pg.wait_for_timeout(350)
     ok(not pg.evaluate("document.getElementById('sheet-decks').classList.contains('open')"), 'Esc でシートが閉じる')
 
@@ -110,7 +110,7 @@ with sync_playwright() as p:
     ok('srs' in w0 and w0['srs']['main']['state'] == 2 and w0['legacy']['ef'] == 2.2 and w0['legacy']['interval'] == 12 and 'nextDue' not in w0 and 'ef' not in w0, '旧データの単語: srs.main ができ、旧項目は legacy へ', {k: w0[k] for k in ('srs', 'legacy')})
     ok(w0['srs']['main']['due'] > NOW + 5 * DAY, '正解した復習語の次回は数日先', (w0['srs']['main']['due'] - NOW) / DAY)
     cs = [w for w in st if w.get('kind') == 'colloc' and 'srs' in w]
-    ok(len(cs) >= 1 and all(list(c['srs'].keys())[0] in ('recall', 'cloze', 'pick') for c in cs), 'コロケ: srs.recall などに保存', [list(c['srs'].keys()) for c in cs])
+    ok(len(cs) >= 1 and all(list(c['srs'].keys())[0] in ('recall', 'cloze', 'pick') for c in cs), 'コロケーション: srs.recall などに保存', [list(c['srs'].keys()) for c in cs])
     today = ls('cr_today')
     ok(today['studied'] == 6 and today['newLearned'] == 4 and today['reviewed'] == 2 and today['correct'] == 6, '今日の集計（学習6・新規4・復習2）', today)
     ok(ls('cr_streak')['count'] == 1, '連続日数 1')
@@ -149,7 +149,7 @@ with sync_playwright() as p:
     nplan = pg.evaluate("planFor(1)")
     ok(nplan['cards'][0]['itemId'] == first['id'] and nplan['cards'][0]['bucket'] == 'retry', '間違えた問題が次の旅程の先頭', nplan['cards'][0])
 
-    # 7. 選択式の出題（コロケの4択）
+    # 7. 選択式の出題（コロケーションの4択）
     pg.evaluate("clearSession(); startQuizDeck(1,true)"); pg.wait_for_timeout(700)
     q = pg.evaluate("({kind:qQ.kind,key:qQ.key,format:qQ.format})")
     nch = pg.evaluate("document.querySelectorAll('#q-answer-area .choice-btn').length")
@@ -158,9 +158,9 @@ with sync_playwright() as p:
     ok(prompt.strip() != '', '問題文が出る', prompt.replace('\n', ' '))
     pg.evaluate("clearSession(); showScreen('home')")
 
-    # 8. 編集画面: コロケの追加・プレビュー・検証
+    # 8. 編集画面: コロケーションの追加・プレビュー・検証
     pg.evaluate("openWords(1)"); pg.wait_for_timeout(300)
-    ok(pg.evaluate("document.querySelectorAll('#word-list .wr-blank').length > 0") and 'make' in pg.inner_text('#word-list') and pg.evaluate("document.querySelectorAll('#word-list .icon-btn').length === 0"), '管理画面: 単語とコロケが並ぶ（行ごとの編集・削除ボタンは無い）')
+    ok(pg.evaluate("document.querySelectorAll('#word-list .wr-blank').length > 0") and 'make' in pg.inner_text('#word-list') and pg.evaluate("document.querySelectorAll('#word-list .icon-btn').length === 0"), '管理画面: 単語とコロケーションが並ぶ（行ごとの編集・削除ボタンは無い）')
     pg.evaluate("openWordModal()")
     pg.wait_for_timeout(300)
     pg.click('#edit-kind [data-kind=colloc]')
@@ -172,23 +172,23 @@ with sync_playwright() as p:
     ok('I ' in pg.inner_text('#edit-preview'), '例文からの空欄がプレビューに出る', pg.inner_text('#edit-preview').replace('\n', ' ')[:160])
     pg.click('#modal-word .btn.primary'); pg.wait_for_timeout(300)
     added = [w for w in ls('cr_words') if w.get('phrase') == '{{take}} a break']
-    ok(len(added) == 1 and added[0]['kind'] == 'colloc' and added[0]['example'] and added[0]['createdAt'], 'コロケを保存（kind・phrase・example・createdAt）')
+    ok(len(added) == 1 and added[0]['kind'] == 'colloc' and added[0]['example'] and added[0]['createdAt'], 'コロケーションを保存（kind・phrase・example・createdAt）')
     # 空欄なしで保存しようとすると止める
     pg.evaluate("openWordModal()"); pg.click('#edit-kind [data-kind=colloc]'); pg.fill('#phrase-in', 'no blank'); pg.fill('#trans-in', 'x'); pg.click('#modal-word .btn.primary'); pg.wait_for_timeout(200)
-    ok(not any(w.get('phrase') == 'no blank' for w in ls('cr_words')), '空欄のないコロケは保存できない')
+    ok(not any(w.get('phrase') == 'no blank' for w in ls('cr_words')), '空欄のないコロケーションは保存できない')
     pg.evaluate("closeModal('modal-word')")
 
-    # 9. Excel/CSV の取り込み（コロケの表）
+    # 9. Excel/CSV の取り込み（コロケーションの表）
     csv = os.path.join(TMP, 'colloc.csv')
     open(csv, 'w', encoding='utf-8').write('No,フレーズ,意味,例文,見出し語,メモ\n1,{{give}} a speech,演説をする,He gave a speech.,speech,\n2,{{deliver}} a speech,演説を行う,,speech,\n3,missing blank,だめ,,,\n')
     before = len(ls('cr_words'))
     pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
     pg.set_input_files('#file-input', csv); pg.wait_for_timeout(700)
     pv = pg.inner_text('#preview-count')
-    ok('コロケーション' in pv and '2 コロケ' in pv and '1 行は取り込めません' in pv, '取り込みプレビュー: 2件取込・1行不可', pv)
+    ok('コロケーション' in pv and '2 コロケーション' in pv and '1 行は取り込めません' in pv, '取り込みプレビュー: 2件取込・1行不可', pv)
     pg.click('#import-preview .btn.primary'); pg.wait_for_timeout(400)
     after = ls('cr_words')
-    ok(len(after) == before + 2 and sum(1 for w in after if w.get('phrase', '').endswith('a speech')) == 2, 'コロケ2件を取り込み', len(after) - before)
+    ok(len(after) == before + 2 and sum(1 for w in after if w.get('phrase', '').endswith('a speech')) == 2, 'コロケーション2件を取り込み', len(after) - before)
 
     # 10. 保留（leechLimit=3）
     pg.evaluate("""()=>{const ws=JSON.parse(localStorage.getItem('cr_words'));const w=ws.find(x=>x.id===200);w.srs.main.miss=2;w.srs.main.due=Date.now()-1000;w.srs.main.last_review=Date.now()-5*86400000;localStorage.setItem('cr_words',JSON.stringify(ws));}""")

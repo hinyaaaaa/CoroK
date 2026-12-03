@@ -33,7 +33,13 @@
       import(`${FB}/firebase-firestore.js`),
     ]);
     if (!appSingleton) appSingleton = appMod.initializeApp(config, APP_NAME);
-    const auth = authMod.getAuth(appSingleton);
+    // メール／パスワードのログインだけを使うので、ポップアップ用の部品（apis.google.com のスクリプトと認証用の枠を読み込む）は付けない
+    let auth;
+    try {
+      auth = authMod.initializeAuth(appSingleton, { persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence, authMod.browserSessionPersistence] });
+    } catch (e) {
+      auth = authMod.getAuth(appSingleton);   // すでに初期化済みの場合
+    }
     if (!dbSingleton) {
       try {
         dbSingleton = fsMod.initializeFirestore(appSingleton, {
@@ -46,7 +52,7 @@
     const db = dbSingleton;
 
     return {
-      onAuthChanged: (cb) => authMod.onAuthStateChanged(auth, cb),
+      onAuthChanged: (cb, onError) => authMod.onAuthStateChanged(auth, cb, onError),
       signIn: (email, pw) => authMod.signInWithEmailAndPassword(auth, email, pw),
       signUp: (email, pw) => authMod.createUserWithEmailAndPassword(auth, email, pw),
       signOut: () => authMod.signOut(auth),

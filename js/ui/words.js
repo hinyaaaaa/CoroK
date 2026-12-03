@@ -29,7 +29,7 @@ function renderWords() {
   const st = new Map(all.map(w => [w, itemStatus(w, now)]));
   const cnt = { all: all.length, word: 0, colloc: 0, term: 0, due: 0, held: 0 };
   all.forEach(w => { cnt[CK.SRS.kindOf(w)]++; const k = st.get(w).key; if (k === 'due') cnt.due++; if (k === 'held') cnt.held++; });
-  const FILTERS = [['all', 'すべて'], ['word', '単語'], ['colloc', 'コロケ'], ['term', '用語'], ['due', '復習待ち'], ['held', '保留中']];
+  const FILTERS = [['all', 'すべて'], ['word', '単語'], ['colloc', 'コロケーション'], ['term', '用語'], ['due', '復習待ち'], ['held', '保留中']];
   document.getElementById('word-filters').innerHTML = FILTERS.filter(([k]) => k === 'all' || cnt[k] > 0 || wordsFilter === k)
     .map(([k, label]) => `<button class="chip" aria-pressed="${wordsFilter === k}" onclick="setWordsFilter('${k}')">${label}${(k === 'due' || k === 'held') ? `<span class="n">${cnt[k]}</span>` : ''}</button>`).join('');
 
@@ -67,7 +67,7 @@ function releaseHeld(id) {
   if (document.getElementById('screen-settings').classList.contains('active')) renderHeldList();
 }
 
-/* ---- 追加・編集（単語／コロケ） ---- */
+/* ---- 追加・編集（単語／コロケーション） ---- */
 function setEditKind(kind) {
   editKind = kind === 'colloc' ? 'colloc' : kind === 'term' ? 'term' : 'word';
   document.querySelectorAll('#edit-kind .seg-item').forEach(b => { const on = b.dataset.kind === editKind; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });

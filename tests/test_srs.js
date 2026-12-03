@@ -28,10 +28,10 @@ const ivr = rr => { const x = mkRev(); return SRS.grade(x, 'main', 3, { now: T0 
 ok(ivr(0.95) < ivr(0.9) && ivr(0.9) < ivr(0.8), '記憶率 0.95 < 0.90 < 0.80 の順に間隔が長い', [ivr(0.95), ivr(0.9), ivr(0.8)]);
 // 範囲外の記憶率は 0.80〜0.95 に収める
 ok(ivr(0.5) === ivr(0.8) && ivr(0.99) === ivr(0.95), '記憶率の範囲外は 0.80〜0.95 に丸める');
-// 5. コロケの3種類は独立
+// 5. コロケーションの3種類は独立
 const c = { id: 2, deckId: 1, kind: 'colloc', phrase: '{{make}} a decision', trans: '' };
 SRS.grade(c, 'recall', 3, { now: T0, fuzz: false });
-ok(c.srs.recall && !c.srs.cloze && !c.srs.pick && SRS.isNew(c, 'cloze', T0) && !SRS.isNew(c, 'recall', T0), 'コロケ: 種類ごとに別の状態');
+ok(c.srs.recall && !c.srs.cloze && !c.srs.pick && SRS.isNew(c, 'cloze', T0) && !SRS.isNew(c, 'recall', T0), 'コロケーション: 種類ごとに別の状態');
 // 6. 旧データの初期値
 ok(SRS.efToDifficulty(1.3) === 10 && SRS.efToDifficulty(2.5) === 3, 'ef 1.3→難しさ10、2.5→3');
 ok(SRS.efToDifficulty(1.9) > 3 && SRS.efToDifficulty(1.9) < 10 && SRS.efToDifficulty(0) === 10 && SRS.efToDifficulty(9) === 1 && SRS.efToDifficulty('x') === 5, '直線で換算・1〜10 に丸める・不正は 5');

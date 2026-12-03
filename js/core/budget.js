@@ -52,7 +52,7 @@
 
   /** 候補（出題できるカード）を集める。held・不正な項目は除く */
   const KINDS = ['word', 'colloc', 'term'];
-  // 学習のモード（v1.16.0）: 暗記＝単語＋用語、コロケ。古い値（all / word / term）も読める
+  // 学習のモード（v1.16.0）: 暗記＝単語＋用語、コロケーション。古い値（all / word / term）も読める
   const GROUPS = { memo: ['word', 'term'], colloc: ['colloc'], word: ['word'], term: ['term'] };
   const inGroup = (kindName, group) => !GROUPS[group] || GROUPS[group].includes(kindName);
   function candidates(items, deckId, now, kind) {
@@ -118,7 +118,7 @@
     }
     const deferred = Math.max(0, overdue - (reviewCount + retryCount));
 
-    // 新規: 項目の作成順。コロケは recall → cloze → pick の順に、項目あたり1種類だけ
+    // 新規: 項目の作成順。コロケーションは recall → cloze → pick の順に、項目あたり1種類だけ
     let newCount = 0;
     const newRoom = Math.max(0, capLeft - picked.length);
     newLimit = Math.min(newLimit, newRoom);

@@ -1,6 +1,6 @@
 # HANDOFF — CoroK
 
-CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古典などを **コロケーション（相性のよい語のつながり）** で覚えられ、普通の暗記も同じアプリでできる。iPhone のホーム画面に追加して使う PWA（SPA）で、オフラインで動き、Firebase 経由で PC とスマホを同期する。
+CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。英語・古典などを **コロケーション（相性のよい語のつながり）** で覚えられ、普通の暗記も同じアプリでできる。iPhone のホーム画面に追加して使う PWA（SPA）で、オフラインで動き、Firebase 経由で PC とスマホを同期する。
 実装の指示書は `docs/IMPLEMENTATION.md`。このファイルは「いまどうなっているか」と「次の人が迷わないための決まりごと」を書く。
 
 リポジトリ: `hinyaaaaa/CoroK`
@@ -9,7 +9,7 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 ## v1.16.0 で変わったこと（まずここ）
 - 設定で選べるものを無くした: 学習量（`js/core/load.js` が自動）、背景の暗さ（固定 0.45）、音（鳴らさない。コードも無い）、不正解のあとの動き（常に自動で進む）、風景の保存枚数（80固定）。古い値は `io.cleanSettings` が読み捨てる
 - テスト専用の差し込み `window.__CK_LOAD_OVERRIDE`（量・種類を固定する）。アプリ本体は設定しない。ブラウザ検査はこれで決まった量にしている
-- モード: 暗記（単語＋用語）／コロケ。`optKind` は `memo` | `colloc`（古い `all` などは項目の多いほうにする）
+- モード: 暗記（単語＋用語）／コロケーション。`optKind` は `memo` | `colloc`（古い `all` などは項目の多いほうにする）
 - 表で書き出す機能は削除。取り込み（CSV/Excel）は残る。Excel の部品は選んだときだけ読み込む（`js/ui/data.js` の `loadXlsx`）
 - Temper 連携: `docs/SYNC_SETUP.md` の最後。Temper 側で `cr_daily` を読む処理は **未実装**（Temper のリポジトリで行う）
 
@@ -22,9 +22,9 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 - 新しい `<script>`: `js/core/learn.js`・`js/core/term.js`（`colloc.js` の次。`sw.js` の `SHELL` にも同じ順で入れてある）。新しい検査: `tests/test_learn.js`・`tests/test_kinds.py`
 
 ## 現在の状態（v1.14.0 時点。上の v1.15.0 の変更を足して読むこと）
-- **フェーズ3（コロケ）・4（FSRS と1日の量）・5（UI の全面的な作り直し）まで完了**。**未了**: フェーズ6の実機確認（iPhone での見た目・オフライン・2台同期）、Temper が `cr_daily` を読む側。画面案は下の「画面案（v1.14.0）」
-- 端末の保存形式は `cr_decks` / `cr_words` のまま。項目は `kind`（なければ単語）。学習状態は項目の `srs.<種類>`（単語は `main`、コロケは `recall` / `cloze` / `pick`）に FSRS の値を数値だけで持つ。旧データ（`ef` `interval` `nextDue` `state` など）は、**最初に採点するときに** `legacy` へ移す。それまでは触らない（同期で全件を再送しないため）。形式更新の一括変換はしていないので、控えは取っていない
-- 計算は `js/core/srs.js`（FSRS: `vendor/ts-fsrs.umd.js`）、量の制御は `js/core/budget.js`、1日の記録は `js/core/daily.js`、コロケの出題は `js/core/colloc.js`。どれも画面・保存先に依存しない純粋なロジックで、`tests/test_*.js` が node で検査する。画面とのつなぎは `js/legacy/app.js`
+- **フェーズ3（コロケーション）・4（FSRS と1日の量）・5（UI の全面的な作り直し）まで完了**。**未了**: フェーズ6の実機確認（iPhone での見た目・オフライン・2台同期）、Temper が `cr_daily` を読む側。画面案は下の「画面案（v1.14.0）」
+- 端末の保存形式は `cr_decks` / `cr_words` のまま。項目は `kind`（なければ単語）。学習状態は項目の `srs.<種類>`（単語は `main`、コロケーションは `recall` / `cloze` / `pick`）に FSRS の値を数値だけで持つ。旧データ（`ef` `interval` `nextDue` `state` など）は、**最初に採点するときに** `legacy` へ移す。それまでは触らない（同期で全件を再送しないため）。形式更新の一括変換はしていないので、控えは取っていない
+- 計算は `js/core/srs.js`（FSRS: `vendor/ts-fsrs.umd.js`）、量の制御は `js/core/budget.js`、1日の記録は `js/core/daily.js`、コロケーションの出題は `js/core/colloc.js`。どれも画面・保存先に依存しない純粋なロジックで、`tests/test_*.js` が node で検査する。画面とのつなぎは `js/legacy/app.js`
 - 学習ステップは使わない（`enable_short_term:false`）。間違えた問題は `srs.<種類>.retry = 1`・期限=いま にして、次の旅程の先頭に出す。`miss`（不正解の累計）が `leechLimit`（既定8）に達した項目は `held = true` で保留
 - 端末だけの記録: `cr_today`（今日の集計）・`cr_streak`・`cr_qstats`（回答時間の実績）・`cr_journal`（旅の手帳）・`cr_daily_pending`（送れなかった `cr_daily`）。同期するのは `cr_decks` / `cr_items` / 設定のみ。`cr_daily/{yyyy-mm-dd}` は書くだけ（`CK.Sync.pushDaily`）
 - 設定（`cr_settings`）: `sessionSize` `newCardsPerDay` `reviewMax` `retention` `leechLimit` `soundOn` `dim`（背景の暗さ 0.25〜0.75） `wrongHold`（不正解のあとタップで進むか。既定 true）
@@ -45,10 +45,10 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 - バックアップ JSON: `{format:'corok-backup', schemaVersion, appVersion, exportedAt, decks, items, settings, journey}`。`items[].kind` は `word`（`word`）か `colloc`（`phrase`・`example`・`head`）。知らないフィールドは捨てずに保持する
 - **版を上げる手順**（バックアップの形を変えるとき）: `js/core/io.js` の `SCHEMA` を 1 上げ、`MIGRATIONS[旧版-1]` に「旧版 → 次の版」の変換を足し、`tests/test_io.js` に往復を足す。古いファイルは順に変換して読む。新しすぎるファイルは断る
 - 取り込みは「プレビュー → 追加（既定）／置き換え（確認つき）」。追加は既存に触れず、同じ中身は重複として入れず、ID だけ重なって中身が違うものは振り直す。反映の直前に `CK.Snapshots` へ控える（3世代）。控えを作れない環境では、置き換えを中止する
-- 表（CSV / Excel）は取り込みと同じ列構成（単語: No/単語/意味/メモ、コロケ: No/フレーズ/意味/例文/見出し語/メモ）。学習の進み具合は含めない。CSV は BOM つき UTF-8・CRLF。取り込み側は、数字・日付に変換されないよう文字列のまま読む
+- 表（CSV / Excel）は取り込みと同じ列構成（単語: No/単語/意味/メモ、コロケーション: No/フレーズ/意味/例文/見出し語/メモ）。学習の進み具合は含めない。CSV は BOM つき UTF-8・CRLF。取り込み側は、数字・日付に変換されないよう文字列のまま読む
 - 表の書き出しでは、`=` `+` `@` で始まるセルを加工していない（往復で値が変わるため）。他人から受け取ったデータを書き出して Excel で開くときは、数式として解釈されうる点に注意
-- コロケ項目は、単語と同じく一覧・出題・同期・書き出しの対象（v0.3 以降）
-- 画面の取り込みは、表の種類（単語／コロケ）を `CK.IO.parseTable` で判定して取り込む
+- コロケーション項目は、単語と同じく一覧・出題・同期・書き出しの対象（v0.3 以降）
+- 画面の取り込みは、表の種類（単語／コロケーション）を `CK.IO.parseTable` で判定して取り込む
 - 実機（iPhone）でしか確かめられないことは **未確認**（下の「未検証」を参照）
 - 画面を足したら、`tests/ui_audit.py` の `steps` にも足す（44px・横スクロールの検査）。見た目は `python3 tests/shots.py` で全画面を撮って確認する
 

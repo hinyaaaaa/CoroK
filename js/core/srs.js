@@ -14,7 +14,7 @@
   const DAY = 86400000;
 
   const KEYS = { word: ['main'], colloc: ['recall', 'cloze', 'pick'], term: ['define', 'recall'] };
-  /** 項目の種類: 'word'（単語）| 'colloc'（コロケ）| 'term'（用語）。kind が無い旧データは単語 */
+  /** 項目の種類: 'word'（単語）| 'colloc'（コロケーション）| 'term'（用語）。kind が無い旧データは単語 */
   const kindOf = item => (item && item.kind === 'colloc' ? 'colloc' : item && item.kind === 'term' ? 'term' : 'word');
   const keysOf = item => KEYS[kindOf(item)];
   const RATING = { again: 1, hard: 2, good: 3, easy: 4 };

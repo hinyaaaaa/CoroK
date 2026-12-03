@@ -18,7 +18,7 @@ ok(L.stage(word, 'main', st({ stability: 1.5 })) === 'learn', '安定性が低�
 ok(L.stage(word, 'main', st({ stability: 4 })) === 'produce' && L.stage(word, 'main', st({ stability: 3.9 })) === 'learn', '単語は安定性 4 日が境目');
 ok(L.stage(word, 'main', st({ stability: 30, retry: 1 })) === 'learn', '直前に間違えた（retry）なら、安定性が高くても「見分ける」に戻る');
 ok(L.stage(word, 'main', st({ stability: 30, state: 3 })) === 'learn', 'やり直し中（state 3）も「見分ける」');
-ok(L.stage(colloc, 'pick', st({ stability: 6 })) === 'learn' && L.stage(colloc, 'pick', st({ stability: 10 })) === 'produce', 'コロケの「選ぶ」（フレーズ全体を打つ）は 10 日まで 4択');
+ok(L.stage(colloc, 'pick', st({ stability: 6 })) === 'learn' && L.stage(colloc, 'pick', st({ stability: 10 })) === 'produce', 'コロケーションの「選ぶ」（フレーズ全体を打つ）は 10 日まで 4択');
 
 // 2. 答え方・向き
 ok(L.formatFor(word, 'main', null, 'auto') === 'choice' && L.formatFor(word, 'main', st({ stability: 9 }), 'auto') === 'input', '自動: 新規は 4択、定着してきたら入力');

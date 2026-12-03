@@ -72,10 +72,10 @@ const dueW = (i) => ({ id: 9000 + i, deckId: 1, kind: 'word', word: 'd' + i, tra
 p = B.plan({ items: Array.from({ length: 30 }, (_, i) => dueW(i)).concat(mk(50)), deckId: 1, now: NOW, settings: { sessionSize: 30, newCardsPerDay: 50, reviewMax: 60, dailyCap: 20 }, today: { date: key(0), studied: 20, newLearned: 0 }, rng: () => 0.5 });
 ok(p.counts.review === 30 && p.counts.new === 0, '上限に達していても、期限が来た復習は出す（reviewMax まで）。新規だけを止める', p.counts);
 ok(B.limits({}).dailyCap >= 100000, 'dailyCap を渡さなければ、制限しない（古い呼び出しのまま動く）');
-ok(B.inGroup('word', 'memo') && B.inGroup('term', 'memo') && !B.inGroup('colloc', 'memo') && B.inGroup('colloc', 'colloc') && !B.inGroup('word', 'colloc'), 'モード: 暗記＝単語＋用語、コロケは別');
+ok(B.inGroup('word', 'memo') && B.inGroup('term', 'memo') && !B.inGroup('colloc', 'memo') && B.inGroup('colloc', 'colloc') && !B.inGroup('word', 'colloc'), 'モード: 暗記＝単語＋用語、コロケーションは別');
 const mixed = mk(5).concat([{ id: 7000, deckId: 1, kind: 'colloc', phrase: '{{make}} a decision', trans: '決める', memo: '' }, { id: 7001, deckId: 1, kind: 'term', term: 'DNA', trans: '遺伝情報', memo: '' }]);
 const pm = k => B.plan({ items: mixed, deckId: 1, now: NOW, settings: { sessionSize: 30, newCardsPerDay: 50, dailyCap: 100 }, today: { date: key(0), studied: 0, newLearned: 0 }, kind: k, rng: () => 0.5 });
-ok(pm('colloc').cards.length === 1 && pm('memo').cards.length === 6 && pm('all').cards.length >= 7, 'モードで出題を分ける（コロケ 1・暗記 6）', [pm('colloc').cards.length, pm('memo').cards.length, pm('all').cards.length]);
+ok(pm('colloc').cards.length === 1 && pm('memo').cards.length === 6 && pm('all').cards.length >= 7, 'モードで出題を分ける（コロケーション 1・暗記 6）', [pm('colloc').cards.length, pm('memo').cards.length, pm('all').cards.length]);
 
 // 7. 読み上げ（純粋な部分）
 ok(Sp.clean('make {{a}} decision ＿＿＿ now') === 'make a decision … now' && Sp.clean(null) === '', '読み上げ用に空欄の記号を外す');

@@ -3,12 +3,17 @@
    ここに残るのは、情報の表示（学習量・風景）、同期、バックアップ、保留中の項目の管理。 */
 
 function initSettings() {
-  const ver = document.getElementById('app-version'); if (ver) ver.textContent = CK.APP + ' v' + APP_VERSION;
-  if (window.CK.Sync) window.CK.Sync.renderCard();
-  refreshSceneryInfo();
-  renderLearnAuto();
-  renderHeldList();
-  refreshSnapshotInfo();
+  // 部品ごとに守る。どれかが失敗しても、ほかは表示し、失敗は画面の下に短く出す（空白や固まりにしない）
+  const failed = [];
+  const step = (name, fn) => { try { fn(); } catch (e) { console.error('[CoroK] settings:' + name, e); failed.push(name); } };
+  step('version', () => { const ver = document.getElementById('app-version'); if (ver) ver.textContent = CK.APP + ' v' + APP_VERSION; });
+  step('sync', () => { if (window.CK.Sync) window.CK.Sync.renderCard(); });
+  step('scenery', refreshSceneryInfo);
+  step('learn', renderLearnAuto);
+  step('held', renderHeldList);
+  step('snapshot', () => { const p = refreshSnapshotInfo(); if (p && p.catch) p.catch(() => {}); });
+  const note = document.getElementById('settings-note');
+  if (note) { note.hidden = !failed.length; note.textContent = failed.length ? '一部を表示できませんでした（' + failed.join('・') + '）。アプリを開き直すと直ることがあります。' : ''; }
 }
 
 /* 学習量は自動で決まる（js/core/load.js）。ここは「いまこうなっている」を見せるだけで、変える部品は置かない */

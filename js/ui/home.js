@@ -102,7 +102,7 @@ function renderHome() {
   if (!sAll.cards) {
     ticket = `<div class="empty-card" id="home-today" style="padding:var(--s5)"><p style="margin:0 0 var(--s4)">この単語帳には、まだ項目がありません。</p><button class="btn primary lg block" onclick="addFirstItem(${idn})">項目を追加する</button></div>`;
   } else if (!s.cards) {
-    ticket = `<div class="empty-card" id="home-today" style="padding:var(--s5)"><p style="margin:0">${kind === 'colloc' ? 'コロケ' : '暗記（単語・用語）'}の項目は、まだありません。</p><button class="btn lg block" style="margin-top:var(--s4)" onclick="addFirstItem(${idn})">項目を追加する</button></div>`;
+    ticket = `<div class="empty-card" id="home-today" style="padding:var(--s5)"><p style="margin:0">${kind === 'colloc' ? 'コロケーション' : '暗記（単語・用語）'}の項目は、まだありません。</p><button class="btn lg block" style="margin-top:var(--s4)" onclick="addFirstItem(${idn})">項目を追加する</button></div>`;
   } else if (resume) {
     const rf = CK.Scenery.place(_validIdx(resume.from) ? resume.from : dest.idx), rt = CK.Scenery.place(_validIdx(resume.to) ? resume.to : dest.idx);
     const left = resume.cards.length - resume.idx;
@@ -146,7 +146,7 @@ function renderDeckSheet(decks, words, now) {
     return `<div class="deck-row${d.id === cur ? ' current' : ''}" role="button" tabindex="0" ${d.id === cur ? 'aria-current="true"' : ''} onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();selectDeck(${id})}" onclick="selectDeck(${id})">
       <div class="deck-main">
         <div class="deck-name">${esc(d.name)}</div>
-        <div class="deck-meta"><span>${s.items} 項目${s.colloc || s.term ? `（${[s.colloc ? `コロケ ${s.colloc}` : '', s.term ? `用語 ${s.term}` : ''].filter(Boolean).join('・')}）` : ''}</span>${s.due > 0 ? `<span class="due">復習 ${s.due}</span>` : ''}</div>
+        <div class="deck-meta"><span>${s.items} 項目${s.colloc || s.term ? `（${[s.colloc ? `コロケーション ${s.colloc}` : '', s.term ? `用語 ${s.term}` : ''].filter(Boolean).join('・')}）` : ''}</span>${s.due > 0 ? `<span class="due">復習 ${s.due}</span>` : ''}</div>
       </div>
     </div>`;
   }).join('') + addRow;
@@ -164,8 +164,8 @@ function setBoardCount(deckId, count) { setDeckOpt(deckId, getMode(deckId) === '
 function setBoardDir(deckId, v) { setDeckOpt(deckId, 'optDir', v); renderBoardScreen(deckId); }
 function setBoardFmt(deckId, v) { setDeckOpt(deckId, 'optFmt', v); renderBoardScreen(deckId); renderHome(); }
 
-/* ---------- 学習のモードの切り替え（暗記＝単語＋用語 ／ コロケ） ---------- */
-const KIND_LABEL = { memo: '暗記', colloc: 'コロケ' };
+/* ---------- 学習のモードの切り替え（暗記＝単語＋用語 ／ コロケーション） ---------- */
+const KIND_LABEL = { memo: '暗記', colloc: 'コロケーション' };
 /** 項目のある単語帳に、いつも出す。選ぶと、そのモードだけで今日の旅程を組む（単語帳ごとに覚えている） */
 function kindSwitchHtml(deckId, kinds, cur) {
   const n = { memo: (kinds.word || 0) + (kinds.term || 0), colloc: kinds.colloc || 0 };

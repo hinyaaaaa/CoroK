@@ -181,6 +181,10 @@
         });
         engine.start();
         flushDaily();
+      }, (e) => {
+        console.error('[CoroK] auth state failed', e);
+        setStatus('error:' + ((e && e.code) || 'auth'));
+        if (activeScreen() === 'settings') renderCard();
       });
       window.addEventListener('offline', () => { if (engine) setStatus('offline'); });
       window.addEventListener('online', () => { if (engine) { setStatus('synced'); engine.flush(); flushDaily(); } });

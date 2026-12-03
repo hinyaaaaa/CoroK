@@ -244,7 +244,7 @@ function renderImportSheet(index) {
     return;
   }
   const rows = importSheets[Math.max(0, Math.min(index, importSheets.length - 1))].rows;
-  // 表の種類（単語／コロケ／用語）と各行の良し悪しは、js/core/io.js の解析で決める
+  // 表の種類（単語／コロケーション／用語）と各行の良し悪しは、js/core/io.js の解析で決める
   const parsed = CK.IO.parseTable(rows);
   importData = parsed.rows;
   importKind = parsed.kind;
@@ -261,7 +261,7 @@ function renderImportSheet(index) {
   if (hidden) html.push(`<tr class="more"><th scope="row">…</th><td colspan="7">ほか ${hidden} 行（画面には先頭 ${IMPORT_SHOW_MAX} 行まで表示。取り込みは全行が対象です）</td></tr>`);
   tbody.innerHTML = html.join('');
   const valid = parsed.rows.filter(r => r.ok).length, invalid = parsed.rows.length - valid;
-  const unit = parsed.kind === 'colloc' ? 'コロケ' : parsed.kind === 'term' ? '用語' : '語';
+  const unit = parsed.kind === 'colloc' ? 'コロケーション' : parsed.kind === 'term' ? '用語' : '語';
   const firstBad = parsed.rows.find(r => !r.ok);
   document.getElementById('preview-count').textContent = `${parsed.kind === 'colloc' ? 'コロケーション' : parsed.kind === 'term' ? '用語' : '単語'}の表：${valid} ${unit}を取り込めます` + (invalid ? `／${invalid} 行は取り込めません（${firstBad.reason}）` : '');
 }
@@ -281,7 +281,7 @@ function importWords() {
   const words = loadWords();
   valid.forEach(r => words.push(makeItem(deckId, r.item.kind, r.item)));
   saveWords(words);
-  toast(`${valid.length} ${importKind === 'colloc' ? 'コロケ' : importKind === 'term' ? '用語' : '語'}をインポートしました`);
+  toast(`${valid.length} ${importKind === 'colloc' ? 'コロケーション' : importKind === 'term' ? '用語' : '語'}をインポートしました`);
   clearImport();
   renderAll();
 }

@@ -29,7 +29,7 @@ const p2 = IO.parseBackup(JSON.stringify(b2));
 ok(eq(p2.data, p1.data) && p2.warnings.length === 0, '書き出し→読み込み→書き出し→読み込みで中身が一致');
 ok(eq(b2.decks, p1.data.decks) && eq(b2.items, p1.data.items) && eq(b2.settings, p1.data.settings) && eq(b2.journey, p1.data.journey), '書き出した JSON の decks/items/settings/journey が読み込んだ結果と一致');
 const c1 = p1.data.items.find(x => x.phrase === 'make a {{decision}}');
-ok(c1 && c1.srs.stability === 2.5 && c1.futureField.a[2].b === 'x' && c1.kind === 'colloc' && c1.example === 'We must make a decision.', '知らないフィールドと入れ子を保持し、コロケも往復できる');
+ok(c1 && c1.srs.stability === 2.5 && c1.futureField.a[2].b === 'x' && c1.kind === 'colloc' && c1.example === 'We must make a decision.', '知らないフィールドと入れ子を保持し、コロケーションも往復できる');
 ok(p1.data.items.find(x => x.phrase === 'take {{place}}').memo === 'メモ,カンマ"引用"\n改行', '記号・改行を含む文字列が壊れない');
 ok(p1.data.journey.destProgress[fx.decks[0].id].current === 3, '旅の進み具合が往復する');
 ok(p1.data.items.find(x => x.word === 'word0').kind === 'word', 'kind が無い旧データは word として書き出される');
@@ -93,17 +93,17 @@ ok(eq(IO.planImport(cur, p1.data, 'add').items, IO.planImport(cur, p1.data, 'add
 // 6. 表（CSV）
 const tw = TW.toTable(items0, 'word'), tc = TW.toTable(items0, 'colloc');
 ok(eq(tw[0], ['No', '単語', '意味', 'メモ']) && tw.length === 1930, '単語の表（見出し + 1,929 行）');
-ok(eq(tc[0], ['No', 'フレーズ', '意味', '例文', '見出し語', 'メモ']) && tc.length === 3, 'コロケの表（見出し + 2 行）');
+ok(eq(tc[0], ['No', 'フレーズ', '意味', '例文', '見出し語', 'メモ']) && tc.length === 3, 'コロケーションの表（見出し + 2 行）');
 const csv = TW.toCsv(tc);
 ok(csv.startsWith('\uFEFF') && csv.includes('\r\n'), 'CSV は BOM つき・CRLF');
 const back = IO.parseTable(IO.parseCsv(csv));
-ok(back.kind === 'colloc' && back.skippedHeader && back.rows.length === 2 && back.rows.every(r => r.ok), 'コロケの CSV を書き出して読み戻せる');
+ok(back.kind === 'colloc' && back.skippedHeader && back.rows.length === 2 && back.rows.every(r => r.ok), 'コロケーションの CSV を書き出して読み戻せる');
 ok(back.rows[1].item.memo === 'メモ,カンマ"引用"\n改行' && back.rows[0].item.example === 'We must make a decision.' && back.rows[0].item.head === 'decision', 'カンマ・引用符・改行・例文・見出し語が往復で一致');
 const w2 = IO.parseTable(IO.parseCsv(TW.toCsv([['No', '単語', '意味', 'メモ'], ['1', '007', '＝ゼロゼロセブン', ''], ['2', '1/2', '二分の一', ' 前後の空白 '], ['3', 'ｱｲｳ', '全角', '']])));
 ok(w2.kind === 'word' && w2.rows[0].item.word === '007' && w2.rows[1].item.word === '1/2' && w2.rows[2].item.word === 'ｱｲｳ', '先頭ゼロ・分数・半角カナを変えない（文字列のまま）');
 const bad = IO.parseTable([['No', 'フレーズ', '意味'], ['1', '{{}} の無いフレーズ', 'x'], ['2', 'a {{b}} c', '']]);
-ok(bad.rows.length === 2 && !bad.rows[0].ok && !bad.rows[1].ok && bad.rows[0].reason.includes('{{ }}'), 'コロケの不備を行ごとに理由つきで知らせる');
-ok(IO.parseTable([['1', 'make a {{decision}}', '決断する'], ['2', 'take {{place}}', '起こる']]).kind === 'colloc', '見出し行が無くても {{ }} が多ければコロケと判定');
+ok(bad.rows.length === 2 && !bad.rows[0].ok && !bad.rows[1].ok && bad.rows[0].reason.includes('{{ }}'), 'コロケーションの不備を行ごとに理由つきで知らせる');
+ok(IO.parseTable([['1', 'make a {{decision}}', '決断する'], ['2', 'take {{place}}', '起こる']]).kind === 'colloc', '見出し行が無くても {{ }} が多ければコロケーションと判定');
 ok(IO.parseCsv('a,b\r\n"x\r\ny",z\r\n').length === 2 && IO.parseCsv('a,b').length === 1 && IO.parseCsv('').length === 0, 'CSV 解析: 引用内の改行・末尾の改行・空');
 
 // 6. 用語（版 2 で追加）

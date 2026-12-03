@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通し検査（実ブラウザ）: 単語／コロケ／用語の切り替え、用語の追加・取り込み・出題、答え方と向きの自動判断、
+"""通し検査（実ブラウザ）: 単語／コロケーション／用語の切り替え、用語の追加・取り込み・出題、答え方と向きの自動判断、
 自己評価を入力させないこと。使い方: python3 tests/test_kinds.py"""
 import functools, http.server, json, os, socketserver, tempfile, threading, time
 from playwright.sync_api import sync_playwright
@@ -72,24 +72,24 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_timeout(800)
     ls = lambda k: pg.evaluate("(k)=>JSON.parse(localStorage.getItem(k)||'null')", k)
 
-    # 1. 学習のモード切り替え（ホーム）: 暗記（単語＋用語）／コロケ
+    # 1. 学習のモード切り替え（ホーム）: 暗記（単語＋用語）／コロケーション
     kinds = pg.evaluate("[...document.querySelectorAll('.kind-seg .kind-item')].map(b=>b.textContent)")
-    ok(kinds == ['暗記', 'コロケ'], 'ホーム: 暗記／コロケ の切り替えが出る', kinds)
+    ok(kinds == ['暗記', 'コロケーション'], 'ホーム: 暗記／コロケーション の切り替えが出る', kinds)
     ok(pg.evaluate("[...document.querySelectorAll('.kind-seg .kind-item')].every(b=>b.getBoundingClientRect().height>=44)"), '切り替えの高さは 44px 以上')
     ok(pg.evaluate("document.querySelector('.kind-item.active').dataset.kind") == 'memo', '未選択のときは、項目の多いほう（暗記: 単語6＋用語6）')
     cards = pg.evaluate("planFor(1).cards")
-    ok(cards and all(200 <= c['itemId'] < 100000 and not (100 <= c['itemId'] < 200) for c in cards), '暗記モード: コロケは出ない')
+    ok(cards and all(200 <= c['itemId'] < 100000 and not (100 <= c['itemId'] < 200) for c in cards), '暗記モード: コロケーションは出ない')
     pg.click('.kind-item[data-kind="colloc"]'); pg.wait_for_timeout(300)
-    ok(ls('cr_decks')[0].get('optKind') == 'colloc', 'コロケを選ぶと単語帳に保存される')
+    ok(ls('cr_decks')[0].get('optKind') == 'colloc', 'コロケーションを選ぶと単語帳に保存される')
     cards = pg.evaluate("planFor(1).cards")
-    ok(len(cards) == 4 and all(100 <= c['itemId'] < 200 for c in cards), 'コロケだけで今日の旅程を組む（4項目）', len(cards))
-    ok(pg.evaluate("document.querySelectorAll('#home-today .dots i').length") == 4 and pg.evaluate("document.querySelector('.kind-item.active').dataset.kind") == 'colloc', 'チケットの印がコロケの数・選択中の表示')
+    ok(len(cards) == 4 and all(100 <= c['itemId'] < 200 for c in cards), 'コロケーションだけで今日の旅程を組む（4項目）', len(cards))
+    ok(pg.evaluate("document.querySelectorAll('#home-today .dots i').length") == 4 and pg.evaluate("document.querySelector('.kind-item.active').dataset.kind") == 'colloc', 'チケットの印がコロケーションの数・選択中の表示')
     pg.click('.kind-item[data-kind="memo"]'); pg.wait_for_timeout(250)
     ok(all(not (100 <= c['itemId'] < 200) for c in pg.evaluate("planFor(1).cards")), '暗記に戻すと、単語と用語だけ')
     pg.evaluate("selectDeck(2)"); pg.wait_for_timeout(300)
     ok(pg.evaluate("document.querySelectorAll('.kind-seg').length") == 1, '単語しかない単語帳にも、切り替えを出す')
     pg.click('.kind-item[data-kind="colloc"]'); pg.wait_for_timeout(300)
-    ok('コロケの項目は、まだありません' in pg.inner_text('#home-today'), '項目の無いモードは、その旨を出す', pg.inner_text('#home-today').replace('\n', ' '))
+    ok('コロケーションの項目は、まだありません' in pg.inner_text('#home-today'), '項目の無いモードは、その旨を出す', pg.inner_text('#home-today').replace('\n', ' '))
     pg.evaluate("setDeckOpt(2,'optKind','memo'); selectDeck(1)"); pg.wait_for_timeout(300)
     # 以降は種類を細かく指定して確かめる（テスト専用の差し込み。画面では選べない）
     pg.evaluate("window.__CK_LOAD_OVERRIDE.kind='all'")
@@ -176,7 +176,7 @@ with sync_playwright() as p:
     pg.evaluate("setWordsFilter('term')"); pg.wait_for_timeout(200)
     ok(pg.evaluate("document.querySelectorAll('#word-list .word-row').length") == 6, '用語の絞り込み（6件）')
     pg.evaluate("openWordModal()"); pg.wait_for_timeout(450)
-    ok(pg.evaluate("[...document.querySelectorAll('#edit-kind .seg-item')].map(b=>b.textContent.trim())") == ['単語', 'コロケ', '用語'], '追加シート: 単語／コロケ／用語')
+    ok(pg.evaluate("[...document.querySelectorAll('#edit-kind .seg-item')].map(b=>b.textContent.trim())") == ['単語', 'コロケーション', '用語'], '追加シート: 単語／コロケーション／用語')
     pg.click('#edit-kind .seg-item[data-kind="term"]'); pg.wait_for_timeout(150)
     ok(pg.is_visible('#term-in') and not pg.is_visible('#word-in') and pg.inner_text('#trans-label') == '説明', '用語を選ぶと 用語・説明 の入力欄になる')
     pg.fill('#term-in', 'ライソソーム'); pg.fill('#trans-in', '')

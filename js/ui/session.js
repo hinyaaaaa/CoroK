@@ -26,12 +26,12 @@ function updateProgress() {
 /* ---------- 読み上げボタン（うっすら。押したときだけ読む） ---------- */
 const spkBtn = (text, label, inChoice) => (CK.Speech && CK.Speech.supported() && CK.Speech.speakable(text))
   ? `<${inChoice ? 'span' : 'button type="button"'} class="spk${inChoice ? ' in' : ''}" data-say="${esc(CK.Speech.clean(text))}" ${inChoice ? 'role="button"' : ''} aria-label="${esc(label)}">${ICON.speaker(20, 1.8)}</${inChoice ? 'span' : 'button'}>` : '';
-/** 問題を読み上げる文: 単語・用語は問題文、コロケは見出しと例文（空欄は間にする） */
+/** 問題を読み上げる文: 単語・用語は問題文、コロケーションは見出しと例文（空欄は間にする） */
 function promptSpeech(q) {
   if (q.kind !== 'colloc') return q.text;
   return [q.head, q.segs ? q.segs.map(s => (s.blank ? ' … ' : s.text)).join('') : ''].filter(Boolean).join('. ');
 }
-/** 答えを読み上げる文: コロケは完成した例文（無ければ答えの語句）、単語・用語は答え */
+/** 答えを読み上げる文: コロケーションは完成した例文（無ければ答えの語句）、単語・用語は答え */
 function answerSpeech(q) {
   if (q.kind === 'colloc') return q.example || (q.segs ? q.segs.map((s, i) => s.text != null && !s.blank ? s.text : '').join('') : '') || q.display;
   return q.display;
@@ -112,7 +112,7 @@ function revealBlanks(q, correct) {
 
 /* ---------- 正誤のフィードバック ---------- */
 function renderFeedbackEmpty() { const f = document.getElementById('q-feedback'); f.className = 'feedback'; f.innerHTML = ''; }
-/* 正誤は、選択肢の色・印・空欄に入る答えで伝わっている。文字で足すのは「入力式の正解」と「コロケの例文」だけ。 */
+/* 正誤は、選択肢の色・印・空欄に入る答えで伝わっている。文字で足すのは「入力式の正解」と「コロケーションの例文」だけ。 */
 function showFeedback(o) {
   const f = document.getElementById('q-feedback'), q = o.q;
   const parts = [];

@@ -1,6 +1,6 @@
 # CoroK 実装指示書
 
-VocaAir（v1.11.0）の後継アプリ「CoroK（コロケー）」の実装指示。リポジトリの `docs/IMPLEMENTATION.md` に置く。
+VocaAir（v1.11.0）の後継アプリ「CoroK（コロケーションー）」の実装指示。リポジトリの `docs/IMPLEMENTATION.md` に置く。
 
 ---
 
@@ -17,7 +17,7 @@ VocaAir（v1.11.0）の後継アプリ「CoroK（コロケー）」の実装指�
 
 | 項目 | 内容 |
 |---|---|
-| アプリ名 | CoroK（表示）。読みは「コロケー」 |
+| アプリ名 | CoroK（表示）。読みは「コロケーションー」 |
 | 識別子 | `corok`（小文字）。キャッシュ名 `corok-`、Firestore 接頭辞 `cr_`、保存キー接頭辞 `cr_`、リポジトリ名 `CoroK` |
 | 土台 | VocaAir v1.11.0 のコピー。素の JS、ビルド工程なし、`<script>` 直読み |
 | 同期 | Firebase（Temper と同じプロジェクト）。`firestore.rules`（`users/{uid}/**`）は変更しない |

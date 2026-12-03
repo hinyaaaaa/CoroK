@@ -262,9 +262,9 @@
      v1.16.0 で「表で書き出す」を廃止した（読み取りだけ残す）。完全な保存は JSON のバックアップ（設定 → バックアップ）。
      取り込みの列構成:
        単語      : A=No, B=単語,    C=意味, D=メモ
-       コロケ    : A=No, B=フレーズ（隠す部分を {{ }} で囲む）, C=意味, D=例文, E=見出し語（任意）, F=メモ
+       コロケーション    : A=No, B=フレーズ（隠す部分を {{ }} で囲む）, C=意味, D=例文, E=見出し語（任意）, F=メモ
        用語      : A=No, B=用語（別の言い方は | で区切る）, C=説明, D=メモ */
-  const KIND_LABEL = { word: '単語', colloc: 'コロケ', term: '用語' };
+  const KIND_LABEL = { word: '単語', colloc: 'コロケーション', term: '用語' };
   const str = v => (v == null ? '' : String(v));
 
   function parseCsv(text) {
