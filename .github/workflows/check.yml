@@ -2,6 +2,8 @@ name: check
 on:
   push:
   pull_request:
+permissions:
+  contents: read   # 読み取りだけ（監査・テストのため。書き込み権限は与えない）
 jobs:
   check:
     runs-on: ubuntu-latest

@@ -23,13 +23,21 @@ async function setupServiceWorker() {
 })();
 
 mountStaticIcons();
-applyDim();
+if (CK.Speech) CK.Speech.init();
 renderAll();
 ensureAmbientScenery('home');
 setupServiceWorker();
 
-// 起動時: オフライン用の景色の自動保存（少なすぎる時だけ・通信量節約モードでは行わない）
-setTimeout(() => {
+// 景色のオフライン保存（v1.16.0: 80枚で固定。選べない）。通信を一度に使いすぎないよう、起動のたびに最大12枚ずつ、80枚になるまで足す。
+// 端末の「データ通信を節約」がオンのときだけは、自動では行わない
+function fillOfflineScenery() {
   const saveData = navigator.connection && navigator.connection.saveData;
-  if (navigator.onLine && !saveData && CK.Scenery.offlineCount() < 12) CK.Scenery.prefetchPack(12);
-}, 6000);
+  const have = CK.Scenery.offlineCount();
+  if (!navigator.onLine || saveData || have >= CK.Scenery.OFFLINE_TARGET) return;
+  CK.Scenery.prefetchPack(Math.min(CK.Scenery.OFFLINE_TARGET, have + 12)).then(() => { if (typeof refreshSceneryInfo === 'function') refreshSceneryInfo(); });
+}
+setTimeout(fillOfflineScenery, 6000);
+window.addEventListener('online', () => setTimeout(fillOfflineScenery, 3000));
+
+// 今日の目安・残りを cr_daily に出す（Temper が今日の負荷に足す）。ログイン前は端末に溜め、ログインしたら送る
+setTimeout(() => { if (typeof pushDailyRecord === 'function') pushDailyRecord(); }, 5000);

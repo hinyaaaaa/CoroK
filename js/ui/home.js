@@ -89,7 +89,7 @@ function renderHome() {
   }
   const id = selectedDeckId(), deck = decks.find(d => d.id === id);
   const dest = getCurrentDestination(id), next = getNextDestination(id);
-  const kind = getKind(id), plan = planFor(id), mode = getMode(id), sAll = deckStats(id, words, now), s = kind === 'all' ? sAll : deckStats(id, words, now, kind);
+  const kind = getKind(id), plan = planFor(id), mode = getMode(id), sAll = deckStats(id, words, now), s = deckStats(id, words, now, kind);
   const t = loadToday(), idn = Number(id);
   const key = CK.Budget.dayKey(now), st = loadStreak();
   const streak = st.count && (st.last === key || st.last === CK.Daily.prevDay(key)) ? `${st.count}日連続で学習中` : '';
@@ -102,7 +102,7 @@ function renderHome() {
   if (!sAll.cards) {
     ticket = `<div class="empty-card" id="home-today" style="padding:var(--s5)"><p style="margin:0 0 var(--s4)">この単語帳には、まだ項目がありません。</p><button class="btn primary lg block" onclick="addFirstItem(${idn})">項目を追加する</button></div>`;
   } else if (!s.cards) {
-    ticket = `<div class="empty-card" id="home-today" style="padding:var(--s5)"><p style="margin:0">この種類の項目は、まだありません。</p></div>`;
+    ticket = `<div class="empty-card" id="home-today" style="padding:var(--s5)"><p style="margin:0">${kind === 'colloc' ? 'コロケ' : '暗記（単語・用語）'}の項目は、まだありません。</p><button class="btn lg block" style="margin-top:var(--s4)" onclick="addFirstItem(${idn})">項目を追加する</button></div>`;
   } else if (resume) {
     const rf = CK.Scenery.place(_validIdx(resume.from) ? resume.from : dest.idx), rt = CK.Scenery.place(_validIdx(resume.to) ? resume.to : dest.idx);
     const left = resume.cards.length - resume.idx;
@@ -164,13 +164,13 @@ function setBoardCount(deckId, count) { setDeckOpt(deckId, getMode(deckId) === '
 function setBoardDir(deckId, v) { setDeckOpt(deckId, 'optDir', v); renderBoardScreen(deckId); }
 function setBoardFmt(deckId, v) { setDeckOpt(deckId, 'optFmt', v); renderBoardScreen(deckId); renderHome(); }
 
-/* ---------- 出題する種類の切り替え（単語／コロケ／用語） ---------- */
-const KIND_LABEL = { all: 'すべて', word: '単語', colloc: 'コロケ', term: '用語' };
-/** 2種類以上の項目がある単語帳だけに出す。選ぶと、その種類だけで今日の旅程を組む */
+/* ---------- 学習のモードの切り替え（暗記＝単語＋用語 ／ コロケ） ---------- */
+const KIND_LABEL = { memo: '暗記', colloc: 'コロケ' };
+/** 項目のある単語帳に、いつも出す。選ぶと、そのモードだけで今日の旅程を組む（単語帳ごとに覚えている） */
 function kindSwitchHtml(deckId, kinds, cur) {
-  const have = ['word', 'colloc', 'term'].filter(k => kinds[k] > 0);
-  if (have.length < 2) return '';
-  return `<div class="kind-seg" role="group" aria-label="出題する種類">${['all'].concat(have).map(k => `<button type="button" class="kind-item${cur === k ? ' active' : ''}" aria-pressed="${cur === k}" data-kind="${k}" onclick="setKind(${Number(deckId)},'${k}')">${KIND_LABEL[k]}</button>`).join('')}</div>`;
+  const n = { memo: (kinds.word || 0) + (kinds.term || 0), colloc: kinds.colloc || 0 };
+  if (!n.memo && !n.colloc) return '';
+  return `<div class="kind-seg" role="group" aria-label="学習のモード">${['memo', 'colloc'].map(k => `<button type="button" class="kind-item${cur === k ? ' active' : ''}" aria-pressed="${cur === k}" data-kind="${k}" onclick="setKind(${Number(deckId)},'${k}')">${KIND_LABEL[k]}</button>`).join('')}</div>`;
 }
 function setKind(deckId, k) { setDeckOpt(deckId, 'optKind', k); renderHome(); }
 

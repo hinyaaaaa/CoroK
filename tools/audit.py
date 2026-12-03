@@ -32,7 +32,7 @@ html = rd('index.html'); sw = rd('sw.js'); man = json.loads(rd('manifest.webmani
 
 meta = re.search(r'<meta name="corok-build" content="([^"]+)"', html)
 check(bool(meta) and meta.group(1) == VER, f'index.html の corok-build = {meta.group(1) if meta else None}')
-local_refs = re.findall(r'(?:src|href)="((?:js|vendor|styles|scenery)[^"]*)"', html)
+local_refs = re.findall(r'(?:src|href)="((?:js|css|vendor)[^"]*)"', html)
 versioned = [u for u in local_refs if '?v=' in u]
 bad = [u for u in versioned if u.split('?v=')[1] != VER]
 check(bool(versioned) and not bad, f'index.html の ?v= がすべて {VER}（{len(versioned)}件）' + (f' 不一致: {bad}' if bad else ''))
@@ -65,14 +65,15 @@ check(exists(strip_q(man.get('start_url', 'index.html'))), 'manifest start_url')
 
 # ---- 3. 読み込み順（index.html の <script> と sw.js の SHELL を一致させる） ----
 scripts = [strip_q(u) for u in re.findall(r'<script src="([^"]+)"', html)]
-shell_scripts = [strip_q(u) for u in shell if strip_q(u).endswith('.js')]
+LAZY = ('vendor/xlsx.full.min.js',)   # Excel を選んだときだけ読み込む（<script> には書かない。オフライン用に SHELL には入れる）
+shell_scripts = [strip_q(u) for u in shell if strip_q(u).endswith('.js') and strip_q(u) not in LAZY]
 check(scripts == shell_scripts, 'index.html の <script> 順 = sw.js SHELL の .js 順' +
       ('' if scripts == shell_scripts else f'\n       html : {scripts}\n       sw   : {shell_scripts}'))
 shell_all = [strip_q(u) for u in shell]
-check('index.html' in shell_all and 'styles.css' in shell_all, 'sw.js SHELL に index.html / styles.css がある')
+check('index.html' in shell_all and 'css/styles.css' in shell_all, 'sw.js SHELL に index.html / css/styles.css がある')
 
 # ---- 4. 保存先の名前（接頭辞） ---------------------------------------------
-code_files = ['js/core/colloc.js', 'js/core/learn.js', 'js/core/term.js', 'js/core/srs.js', 'js/core/budget.js', 'js/core/daily.js', 'js/core/io.js', 'js/core/snapshot.js', 'js/legacy/app.js', 'js/ui/kit.js', 'js/ui/home.js', 'js/ui/session.js', 'js/ui/arrival.js', 'js/ui/journal.js', 'js/ui/words.js', 'js/ui/data.js', 'js/ui/settings.js', 'js/ui/boot.js', 'scenery.js', 'js/sync/sync.js', 'js/sync/sync-firebase.js', 'js/sync/sync-core.js', 'sw.js', 'js/core/version.js']
+code_files = ['js/core/colloc.js', 'js/core/learn.js', 'js/core/term.js', 'js/core/srs.js', 'js/core/budget.js', 'js/core/daily.js', 'js/core/io.js', 'js/core/snapshot.js', 'js/app/store.js', 'js/app/quiz.js', 'js/app/journey.js', 'js/ui/kit.js', 'js/ui/home.js', 'js/ui/session.js', 'js/ui/arrival.js', 'js/ui/journal.js', 'js/ui/words.js', 'js/ui/data.js', 'js/ui/settings.js', 'js/ui/boot.js', 'js/scenery/scenery.js', 'js/sync/sync.js', 'js/sync/sync-firebase.js', 'js/sync/sync-core.js', 'sw.js', 'js/core/version.js']
 pat_ls = re.compile(r"(?:localStorage|sessionStorage)\.(?:get|set|remove)Item\(\s*'([^']+)'|\bLS\.(?:get|set)\(\s*'([^']+)'|_KEY\s*=\s*'([^']+)'|PREFIX\s*=\s*'([^']+)'|KEY_[A-Z]+\s*=\s*'([^']+)'")
 ALLOWED_FOREIGN = {'temper-firebase-config', 'temper-sync-email'}   # 「Temperと同じ設定を使う」で読むだけ
 bad_keys = []
@@ -83,10 +84,10 @@ for f in code_files:
             bad_keys.append(f'{f}: {k}')
 check(not bad_keys, '保存キーはすべて cr_ / corok- 始まり' + (f' 違反: {bad_keys}' if bad_keys else ''))
 legacy = []
-for f in code_files + ['index.html', 'styles.css']:
+for f in code_files + ['index.html', 'css/styles.css']:
     t = rd(f)
     # 'vocaair' は「VocaAir のバックアップ（旧形式）」を表す形式名として io.js / app.js で使う。それ以外では残さない
-    if f in ('js/core/io.js', 'js/legacy/app.js', 'js/ui/data.js'):
+    if f in ('js/core/io.js', 'js/app/store.js', 'js/app/quiz.js', 'js/app/journey.js', 'js/ui/data.js'):
         t = t.replace("'vocaair'", "''").replace("vocaair:", "")
     for mm in re.finditer(r"\bva_|\bva-|\bvq_|\bVaSync|\bvocaair\b", t):
         legacy.append(f'{f}: {mm.group(0)}')
@@ -111,13 +112,13 @@ ALLOWED_HOSTS = {
     'cdn.jsdelivr.net',                                   # 参考資料URL（コメント・文書内のみ）
 }
 hosts = {}
-for f in code_files + ['index.html', 'styles.css', 'scenery-data.js']:
+for f in code_files + ['index.html', 'css/styles.css', 'js/scenery/scenery-data.js']:
     t = re.sub(r'data:[a-z/+-]+;base64,[A-Za-z0-9+/=]+', '', rd(f))
     for hh in re.findall(r'https?://([A-Za-z0-9.-]+)', t):
         hosts.setdefault(hh, []).append(f)
 foreign = {h_: fs for h_, fs in hosts.items() if h_ not in ALLOWED_HOSTS and not h_.endswith(('.firebaseapp.com', '.googleapis.com', '.wikimedia.org', 'w3.org'))}
 check(not foreign, f'外部ホストは許可リスト内のみ（検出 {sorted(hosts)}）' + (f' 想定外: {foreign}' if foreign else ''))
-check(not re.search(r'google-analytics|googletagmanager|doubleclick|gtag\(|sentry|mixpanel|adsbygoogle', html + rd('js/legacy/app.js') + rd('js/ui/boot.js')), '広告・解析のコードが無い')
+check(not re.search(r'google-analytics|googletagmanager|doubleclick|gtag\(|sentry|mixpanel|adsbygoogle', html + rd('js/app/store.js') + rd('js/app/quiz.js') + rd('js/ui/boot.js')), '広告・解析のコードが無い')
 
 # ---- 6. ビルド工程なし・firestore.rules 不変 -----------------------------------
 build_files = [f for f in ('package.json', 'webpack.config.js', 'vite.config.js', 'rollup.config.js', 'tsconfig.json') if exists(f)]

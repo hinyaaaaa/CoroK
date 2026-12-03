@@ -15,6 +15,10 @@
   // Temper が同じ端末・同じURL配下に保存している設定（あれば「同じ設定を使う」で引き継げる）
   const TEMPER_CONFIG_KEY = 'temper-firebase-config';
   const TEMPER_EMAIL_KEY = 'temper-sync-email';
+  // v1.16.0: Temper と自動で連携する。Temper の公開フォルダにある sync-config.json（Firebase の Web 設定。公開してよい値で、守っているのは firestore.rules）を、
+  // 同じサイトの中だけから読む。iPhone のホーム画面アプリは、アプリごとに保存領域が分かれていて、Temper が追加済みかどうかは外から調べられないため、この方法にした
+  const LINKED_KEY = 'corok-sync-linked';
+  const LINK_URL = '../Temper/sync-config.json';
 
   let engine = null;
   let dailyWriter = null;   // cr_daily を書く関数（ログイン中だけ）
@@ -69,6 +73,27 @@
     try { return validateConfig(JSON.parse(lsGet(key) || 'null')); } catch (e) { return null; }
   }
   const loadConfig = () => readConfig(CONFIG_KEY);
+  /** 自動で見つけた設定は、projectId と authDomain が食い違うものを受け付けない（他のプロジェクトへ宛先をすり替えられないように） */
+  function consistent(c) {
+    if (!c) return null;
+    if (c.authDomain && c.authDomain !== c.projectId + '.firebaseapp.com' && c.authDomain !== c.projectId + '.web.app') return null;
+    return c;
+  }
+  /** Temper の設定を自動で探す: ①同じ画面（Safari など）に Temper の保存があれば、それ ②同じサイトの Temper/sync-config.json。見つからなければ null */
+  async function discoverLinkedConfig() {
+    const local = consistent(readConfig(TEMPER_CONFIG_KEY));
+    if (local) return local;
+    try {
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return null;   // https のみ（手元の確認用に localhost も）
+      const url = new URL(LINK_URL, location.href);
+      if (url.origin !== location.origin) return null;
+      const res = await fetch(url.href, { cache: 'no-store', credentials: 'omit' });
+      if (!res.ok || !/json/i.test(res.headers.get('content-type') || '')) return null;
+      const text = await res.text();
+      if (text.length > 4096) return null;
+      return consistent(validateConfig(JSON.parse(text)));
+    } catch (e) { return null; }
+  }
 
   /* ---------- 状態表示 ---------- */
 
@@ -122,8 +147,14 @@
   }
 
   async function init() {
-    const cfg = loadConfig();
-    if (!cfg) { setStatus('off'); return; }
+    let cfg = loadConfig();
+    if (!cfg && navigator.onLine !== false) {
+      const found = await discoverLinkedConfig();
+      if (found) {
+        try { localStorage.setItem(CONFIG_KEY, JSON.stringify(found)); localStorage.setItem(LINKED_KEY, '1'); cfg = found; } catch (e) { /* 保存できなければ手動の設定に任せる */ }
+      }
+    }
+    if (!cfg) { setStatus('off'); if (activeScreen() === 'settings') renderCard(); return; }
     setStatus('connecting');
     try {
       fb = await window.CK.SyncFirebase.loadFirebase(cfg);
@@ -198,7 +229,7 @@
     confirm('同期をやめますか', 'この端末の同期設定を消します。この端末のデータと、クラウド上のデータはそのまま残ります。', () => {
       stopEngine();
       try {
-        localStorage.removeItem(CONFIG_KEY);
+        localStorage.removeItem(CONFIG_KEY); localStorage.removeItem(LINKED_KEY);
         Object.keys(localStorage).filter((k) => k.startsWith(META_PREFIX)).forEach((k) => localStorage.removeItem(k));
       } catch (e) { /* 消せなくても再読込で判断される */ }
       location.reload();
@@ -248,12 +279,10 @@
     const head = '<div class="row"><span class="row-l">状態</span><span class="row-v" id="sync-status">' + esc(statusLabel()) + '</span></div>';
     const cfg = loadConfig();
     if (!cfg) {
-      const t = readConfig(TEMPER_CONFIG_KEY);
       el.innerHTML = head
+        + '<p class="row-note">Temper の設定ファイル（Temper/sync-config.json）が見つかると、自動でつながります。見つからないときだけ、下に Firebase の構成を貼り付けてください。</p>'
         + '<div class="row col"><textarea id="sync-config" class="field" rows="4" placeholder="Firebaseの構成（const firebaseConfig = {…}）を貼り付け"></textarea></div>'
-        + '<div class="row actions"><button class="link" onclick="CK.Sync.saveConfig()">同期を設定する</button>'
-        + (t ? '<button class="link" onclick="CK.Sync.useTemperConfig()">Temperと同じ設定を使う</button>' : '') + '</div>'
-        + '<p class="row-note">設定のしかたは SYNC_SETUP.md を見てください。Temperで設定済みなら、同じFirebaseを使えます。</p>';
+        + '<div class="row actions"><button class="link" onclick="CK.Sync.saveConfig()">同期を設定する</button></div>';
       return;
     }
     if (user) {
@@ -269,7 +298,7 @@
       + '<input id="sync-pw" class="field" type="password" autocomplete="current-password" placeholder="パスワード（6文字以上）"></div>'
       + '<div class="row actions"><button class="link" onclick="CK.Sync.auth(\'in\')">ログイン</button><button class="link" onclick="CK.Sync.auth(\'up\')">新規登録</button>'
       + '<button class="link danger" onclick="CK.Sync.clearConfig()">同期をやめる</button></div>'
-      + '<p class="row-note">Temperと同じメールアドレス・パスワードで登録できます（ログインは別々に必要です）。</p>';
+      + '<p class="row-note">' + (lsGet(LINKED_KEY) ? 'Temper と同じ Firebase に、自動でつながっています。' : '') + 'Temper と同じメールアドレス・パスワードでログインしてください（この端末で1回だけ必要です。アプリごとにログインは別になります）。</p>';
   }
 
   /* 1日の記録（cr_daily）。書くだけで、読まない。送れなかった分は端末に溜めて、次に送る */
@@ -297,7 +326,7 @@
     pushDaily,
     active() { return !!engine; },
     renderCard, saveConfig, useTemperConfig, auth, signOut, clearConfig, syncNow, verify,
-    parseFirebaseConfig, // テスト用
+    parseFirebaseConfig, discoverLinkedConfig, consistent, // テスト用
   };
 
   init();

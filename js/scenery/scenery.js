@@ -364,7 +364,7 @@
   window.CK = window.CK || {};
   window.CK.Scenery = {
     PLACE_COUNT, place, randomPlaceIdx, markVisited, show,
-    prefetchPack, clearOffline, offlineCount, maxPool: MAX_POOL, preload, thumb, gradientFor,
+    prefetchPack, clearOffline, offlineCount, maxPool: MAX_POOL, OFFLINE_TARGET: MAX_POOL, preload, thumb, gradientFor,
     _test: { acceptPage, CELLS, normTitle, categoriesOf, LAND_OK, LAND_NG },
   };
 })();

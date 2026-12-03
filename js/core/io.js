@@ -2,7 +2,7 @@
    画面にも保存先にも依存しない純粋なロジック。node でもブラウザでも動く（CK.IO / module.exports）。
    - バックアップ JSON の組み立て・読み取り（形式の判定、schemaVersion の変換、VocaAir の旧形式の読み取り）
    - 取り込みの計画（プレビュー用の件数と、反映後の中身）。既定は「追加のみ」
-   - 表（CSV / XLSX）の行の組み立てと読み取り
+   - 表（CSV / XLSX）の行の読み取り（書き出しは v1.16.0 で廃止）
    VocaAir の app.js の cleanDeck / cleanWord / cleanSettings / sanitizeBackup / repairDuplicateWordIds を移して拡張したもの。 */
 (function (root) {
   'use strict';
@@ -88,18 +88,13 @@
     }
     return x;
   }
+  /* v1.16.0: 設定で選べるものを無くした（学習量・背景の暗さ・音・次へ進む方法は自動／固定）。
+     古いバックアップや、古い版の端末から同期で届く値は、読み捨てる（端末ごとに自動で決まるため、持ち込まない） */
+  const OBSOLETE_SETTINGS = ['dim', 'newCardsPerDay', 'sessionSize', 'reviewMax', 'retention', 'leechLimit', 'soundOn', 'wrongHold'];
   function cleanSettings(s) {
     if (!isObj(s)) return null;
     const x = keep(s);
-    const clamp = (v, lo, hi, dflt, round) => (isNum(v) ? Math.min(hi, Math.max(lo, round ? Math.round(v) : v)) : dflt);
-    if ('dim' in x) x.dim = clamp(x.dim, 0, 1, 0.45);
-    if ('newCardsPerDay' in x) x.newCardsPerDay = clamp(x.newCardsPerDay, 0, 10000, 20, true);
-    if ('sessionSize' in x) x.sessionSize = clamp(x.sessionSize, 1, 500, 20, true);
-    if ('reviewMax' in x) x.reviewMax = clamp(x.reviewMax, 0, 10000, 200, true);
-    if ('retention' in x) x.retention = clamp(x.retention, 0.7, 0.99, 0.9);
-    if ('leechLimit' in x) x.leechLimit = clamp(x.leechLimit, 2, 100, 8, true);
-    if ('soundOn' in x) x.soundOn = x.soundOn === true;
-    if ('wrongHold' in x) x.wrongHold = x.wrongHold !== false;   // 不正解のあとにタップで進むか（既定は true）
+    OBSOLETE_SETTINGS.forEach(k => { delete x[k]; });
     return x;
   }
   function cleanJourney(j) {
@@ -263,34 +258,15 @@
     return { mode, decks, items, settings: null, journey, summary };
   }
 
-  /* ---- 表（CSV / XLSX） ---------------------------------------------------------
-     取り込みと同じ列構成。
+  /* ---- 表（CSV / XLSX）の読み取り ------------------------------------------------
+     v1.16.0 で「表で書き出す」を廃止した（読み取りだけ残す）。完全な保存は JSON のバックアップ（設定 → バックアップ）。
+     取り込みの列構成:
        単語      : A=No, B=単語,    C=意味, D=メモ
        コロケ    : A=No, B=フレーズ（隠す部分を {{ }} で囲む）, C=意味, D=例文, E=見出し語（任意）, F=メモ
-       用語      : A=No, B=用語（別の言い方は | で区切る）, C=説明, D=メモ
-     学習の進み具合は表には入れない（完全な保存は JSON）。 */
-  const WORD_HEADER = ['No', '単語', '意味', 'メモ'];
-  const COLLOC_HEADER = ['No', 'フレーズ', '意味', '例文', '見出し語', 'メモ'];
-  const TERM_HEADER = ['No', '用語', '説明', 'メモ'];
+       用語      : A=No, B=用語（別の言い方は | で区切る）, C=説明, D=メモ */
   const KIND_LABEL = { word: '単語', colloc: 'コロケ', term: '用語' };
   const str = v => (v == null ? '' : String(v));
 
-  function toTable(items, kind) {
-    const colloc = kind === 'colloc', term = kind === 'term';
-    const rows = [colloc ? COLLOC_HEADER.slice() : term ? TERM_HEADER.slice() : WORD_HEADER.slice()];
-    items.filter(it => kindOf(it) === (kind === 'colloc' || kind === 'term' ? kind : 'word')).forEach((it, i) => {
-      rows.push(colloc ? [String(i + 1), str(it.phrase), str(it.trans), str(it.example), str(it.head), str(it.memo)]
-              : term ? [String(i + 1), str(it.term), str(it.trans), str(it.memo)]
-                       : [String(i + 1), str(it.word), str(it.trans), str(it.memo)]);
-    });
-    return rows;
-  }
-  function csvCell(v) {
-    const s = str(v);
-    return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-  /** UTF-8 の BOM つき・改行 CRLF（Excel でそのまま開ける） */
-  function toCsv(rows) { return '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
   function parseCsv(text) {
     text = String(text).replace(/^\uFEFF/, '');
     const rows = []; let row = [], cell = '', q = false, i = 0, any = false;
@@ -345,40 +321,12 @@
     return { kind, skippedHeader, rows: out };
   }
 
-  /** Excel のシート名（31文字まで・使えない文字あり・大文字小文字を区別せず重複不可） */
-  function sheetName(name, used) {
-    let base = String(name || '').replace(/[\\\/?*\[\]:]/g, '_').trim().replace(/^'+|'+$/g, '') || 'Sheet';
-    base = base.slice(0, 31);
-    const has = n => used.some(u => u.toLowerCase() === n.toLowerCase());
-    let n = base, k = 2;
-    while (has(n)) { const suf = ' (' + k++ + ')'; n = base.slice(0, 31 - suf.length) + suf; }
-    used.push(n);
-    return n;
-  }
-  const fileSafe = s => String(s || 'CoroK').replace(/[\\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 60) || 'CoroK';
-
-  /** 書き出す表の一覧。deckId を渡せばその単語帳だけ。空の種類は出さない */
-  function tablesForExport(decks, items, deckId) {
-    const out = []; const used = [];
-    for (const d of decks) {
-      if (deckId != null && String(d.id) !== String(deckId)) continue;
-      const mine = items.filter(it => String(it.deckId) === String(d.id));
-      for (const kind of KINDS) {
-        const rows = toTable(mine, kind);
-        if (rows.length <= 1) continue;
-        const label = KIND_LABEL[kind];
-        out.push({ deckId: d.id, kind, sheet: sheetName(d.name + '_' + label, used), file: fileSafe(d.name) + '_' + label, rows });
-      }
-    }
-    return out;
-  }
-
   const api = {
-    FORMAT, KINDS, KIND_LABEL, WORD_HEADER, COLLOC_HEADER, TERM_HEADER,
+    FORMAT, KINDS, KIND_LABEL,
     get SCHEMA() { return _schema; },
     cleanDeck, cleanItem, cleanSettings, cleanJourney, repairDuplicateIds,
     buildBackup, detectFormat, parseBackup, planImport,
-    toTable, toCsv, parseCsv, parseTable, sheetName, fileSafe, tablesForExport,
+    parseCsv, parseTable,
     /* テスト専用: 版と変換の一覧を差し替える。元に戻す関数を返す */
     _setSchemaForTest(schema, migrations) { const o = [_schema, _migrations]; _schema = schema; _migrations = migrations; return () => { _schema = o[0]; _migrations = o[1]; }; },
   };

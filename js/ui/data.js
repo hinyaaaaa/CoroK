@@ -1,9 +1,9 @@
-/* CoroK — 取り込み・書き出しの画面（js/ui/data.js）
-   バックアップ（JSON）・表（CSV / Excel）の出し入れと、取り込み前の控えから戻す操作。
+/* CoroK — データの出し入れ（js/ui/data.js）
+   バックアップ（JSON。設定の画面から）・表（CSV / Excel）の取り込み・取り込み前の控えから戻す操作。表で書き出す機能は v1.16.0 で廃止。
    形式の判定・変換・取り込みの計画は js/core/io.js、控えの保存は js/core/snapshot.js。ここは画面とつなぐだけ。 */
 
 /* ============================================================
-   データの出し入れ — バックアップ（JSON）・表（CSV / Excel）
+   データの出し入れ — バックアップ（JSON）・表（CSV / Excel）の取り込み
    形式の判定・変換・取り込みの計画は js/core/io.js、控えの保存は js/core/snapshot.js
    ============================================================ */
 let _backupFileHandle = null; // 一度「保存」した先のファイルハンドル。次回から上書き保存に使う
@@ -51,38 +51,15 @@ async function exportBackup() {
   toast('JSONファイルを書き出しました');
 }
 
-/* 表で書き出す（取り込みと同じ列構成。学習の進み具合は入らない。完全な保存は JSON） */
-function populateExportDeckSelect() {
-  const sel = document.getElementById('export-deck-select'); if (!sel) return;
-  const decks = loadDecks();
-  sel.innerHTML = '<option value="">すべての単語帳</option>' + decks.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
-}
-function exportTable(fmt) {
-  const sel = document.getElementById('export-deck-select');
-  const deckId = sel && sel.value ? parseInt(sel.value, 10) : null;
-  const decks = loadDecks(), items = loadWords();
-  const tables = CK.IO.tablesForExport(decks, items, deckId);
-  if (!tables.length) { toast('書き出せる項目がありません'); return; }
-  if (fmt === 'xlsx') {
-    const wb = XLSX.utils.book_new();
-    tables.forEach(t => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(t.rows), t.sheet));
-    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    const name = deckId ? CK.IO.fileSafe((decks.find(d => d.id === deckId) || {}).name) : 'CoroK_all';
-    downloadBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name + '.xlsx');
-    toast(`Excelファイルを書き出しました（${tables.length} シート）`);
-  } else {
-    tables.forEach((t, i) => setTimeout(() => downloadBlob(new Blob([CK.IO.toCsv(t.rows)], { type: 'text/csv;charset=utf-8' }), t.file + '.csv'), i * 400));
-    toast(`CSVを書き出しました（${tables.length} ファイル）`);
-  }
-}
-
 /* ---- 取り込み: ファイルを読む → 内容を見せる（プレビュー） → 追加 / 置き換え ---- */
 let _importPending = null;
 const _FORMAT_LABEL = { corok: 'CoroK のバックアップ', vocaair: 'VocaAir のバックアップ（旧形式）' };
 
+const MAX_BACKUP_BYTES = 30 * 1024 * 1024, MAX_TABLE_BYTES = 8 * 1024 * 1024;   // 大きすぎるファイルは読まない（端末が固まるのを防ぐ）
 async function importBackup(input) {
   const file = input.files && input.files[0];
   if (!file) return;
+  if (file.size > MAX_BACKUP_BYTES) { toast('ファイルが大きすぎます（30MBまで）'); input.value = ''; return; }
   let text;
   try { text = await file.text(); } catch (e) { toast('ファイルを読み込めませんでした'); input.value = ''; return; }
   input.value = '';
@@ -177,18 +154,16 @@ async function restoreSnapshot() {
 }
 
 
-/** 取り込み・書き出しの画面を開いたときの準備 */
+/** 取り込みの画面を開いたときの準備 */
 function initDataScreen() {
   clearImport();
   populateImportDeckSelect();
-  populateExportDeckSelect();
-  refreshSnapshotInfo();
 }
 
 /* ============================================================
    IMPORT
    ============================================================ */
-let importWorkbook = null;
+let importSheets = [];   // [{ name, rows }]（CSV は 1 枚、Excel は シートごと）
 let importSheetIndex = 0;
 let importData = [], importKind = "word";
 const dropZone = document.getElementById('drop-zone');
@@ -199,20 +174,46 @@ dropZone.addEventListener('drop', e => {
   if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
 });
 
+/* Excel を読む部品（約 0.9MB）は、Excel のファイルを選んだときだけ読み込む（起動を軽く、攻撃面を小さく） */
+let _xlsxLoading = null;
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (_xlsxLoading) return _xlsxLoading;
+  _xlsxLoading = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'vendor/xlsx.full.min.js?v=' + APP_VERSION;
+    sc.onload = () => resolve(window.XLSX);
+    sc.onerror = () => { _xlsxLoading = null; reject(new Error('xlsx')); };
+    document.head.appendChild(sc);
+  });
+  return _xlsxLoading;
+}
+/** Excel を読む。読んだ前後で Object.prototype が変わっていたら（細工されたファイルの疑い）、結果を捨てて中止する */
+function readExcel(XLSX, buf) {
+  const before = Object.getOwnPropertyNames(Object.prototype).sort().join('|');
+  const wb = XLSX.read(buf, { type: 'array', cellFormula: false, cellHTML: false, cellStyles: false, cellNF: false, bookVBA: false, sheetRows: 20001 });
+  if (Object.getOwnPropertyNames(Object.prototype).sort().join('|') !== before) throw new Error('unsafe');
+  return wb.SheetNames.map(name => ({ name, rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' }) }));
+}
 function handleFile(file) {
   if (!file) return;
+  if (file.size > MAX_TABLE_BYTES) { toast('ファイルが大きすぎます（8MBまで）'); document.getElementById('file-input').value = ''; return; }
   const isCsv = /\.csv$/i.test(file.name || '');
-  const reader = new FileReader();
-  reader.onload = e => {
-    if (isCsv) {
-      const ws = XLSX.utils.aoa_to_sheet(CK.IO.parseCsv(e.target.result));
-      importWorkbook = { SheetNames: ['CSV'], Sheets: { CSV: ws } };
-    } else importWorkbook = XLSX.read(e.target.result, { type: 'array' });
-    importSheetIndex = 0;
+  const done = sheets => {
+    importSheets = sheets; importSheetIndex = 0;
     populateImportSheetSelect();
     renderImportSheet(importSheetIndex);
     document.getElementById('import-preview').style.display = 'block';
     dropZone.style.display = 'none';
+  };
+  const fail = () => { toast('表を読み込めませんでした'); document.getElementById('file-input').value = ''; };
+  const reader = new FileReader();
+  reader.onerror = fail;
+  reader.onload = async e => {
+    try {
+      if (isCsv) done([{ name: 'CSV', rows: CK.IO.parseCsv(e.target.result) }]);
+      else done(readExcel(await loadXlsx(), e.target.result));
+    } catch (err) { fail(); }
   };
   if (isCsv) reader.readAsText(file); else reader.readAsArrayBuffer(file);
 }
@@ -221,8 +222,8 @@ function populateImportSheetSelect() {
   // Excel の画面下にあるシートの見出し（タブ）と同じ並びで表示する
   const el = document.getElementById('import-sheet-tabs');
   if (!el) return;
-  if (!importWorkbook || !Array.isArray(importWorkbook.SheetNames) || !importWorkbook.SheetNames.length) { el.innerHTML = ''; return; }
-  el.innerHTML = importWorkbook.SheetNames.map((name, index) =>
+  if (!importSheets.length) { el.innerHTML = ''; return; }
+  el.innerHTML = importSheets.map(({ name }, index) =>
     `<button type="button" role="tab" class="xl-tab ${index === (importSheetIndex || 0) ? 'on' : ''}" aria-selected="${index === (importSheetIndex || 0)}" onclick="changeImportSheet(${index})">${esc((name || '').trim() || `Sheet${index + 1}`)}</button>`
   ).join('');
 }
@@ -236,16 +237,14 @@ function changeImportSheet(value) {
 const IMPORT_SHOW_MAX = 500; // 画面に出す行数の上限（取り込みは全行が対象）
 function renderImportSheet(index) {
   const tbody = document.getElementById('preview-body');
-  if (!importWorkbook || !Array.isArray(importWorkbook.SheetNames) || !importWorkbook.SheetNames.length) {
+  if (!importSheets.length) {
     importData = [];
     tbody.innerHTML = '';
     document.getElementById('preview-count').textContent = '';
     return;
   }
-  const sheetName = importWorkbook.SheetNames[Math.max(0, Math.min(index, importWorkbook.SheetNames.length - 1))];
-  const ws = importWorkbook.Sheets[sheetName];
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-  // 表の種類（単語／コロケ）と各行の良し悪しは、書き出しと同じ解析（js/core/io.js）で決める
+  const rows = importSheets[Math.max(0, Math.min(index, importSheets.length - 1))].rows;
+  // 表の種類（単語／コロケ／用語）と各行の良し悪しは、js/core/io.js の解析で決める
   const parsed = CK.IO.parseTable(rows);
   importData = parsed.rows;
   importKind = parsed.kind;
@@ -289,7 +288,7 @@ function importWords() {
 
 function clearImport() {
   importData = [];
-  importWorkbook = null;
+  importSheets = [];
   importSheetIndex = 0;
   document.getElementById('import-preview').style.display = 'none';
   document.getElementById('drop-zone').style.display = 'block';

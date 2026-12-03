@@ -99,3 +99,25 @@ CoroK の同期は Firebase（Authentication + Firestore、無料の Spark プ�
 - 全項目が手元で空になっても、クラウドの内容は消さない安全弁がある（復元失敗などから守るため）。全部を本当に消したいときは、1件ずつ消すか、Firebase コンソールで削除する。
 - Firebase のウェブ用 API キーは、アプリに含まれて公開される前提の値で、データを守っているのは 4. のルール。ルールは必ず入れること。
 - 「同期をやめる」は、その端末の設定を消すだけ。端末のデータもクラウドのデータも残る。
+
+
+## Temper との連携（v1.16.0）
+
+### つなぎ方（自動）
+1. Temper のリポジトリの直下に `sync-config.json` を置く（Firebase の Web 設定。公開してよい値。守っているのは `firestore.rules`）:
+   ```json
+   { "apiKey": "…", "authDomain": "<projectId>.firebaseapp.com", "projectId": "<projectId>", "appId": "…" }
+   ```
+2. CoroK は起動時、同じサイトの `../Temper/sync-config.json` を探し、見つかれば自動で同じ Firebase に接続する（`authDomain` が `<projectId>.firebaseapp.com` / `.web.app` 以外のものは受け付けない）。同じ画面（Safari など）に Temper の保存があれば、それも使う
+3. ログインは、アプリごとに1回だけ必要（iPhone のホーム画面アプリは、アプリごとに保存領域が分かれていて、Temper が追加済みかどうかも外からは分からない）
+
+### CoroK が書くもの（Temper が読む）
+`users/{uid}/cr_daily/{yyyy-mm-dd}`:
+| 項目 | 意味 |
+|---|---|
+| planned | 今日の学習量の目安（問題数） |
+| remaining | あとどれだけ（planned − studied、0以上） |
+| minutesLeft | remaining を、その人の回答の速さで分にしたもの |
+| due | いま期限が来ている復習の数 |
+| studied / newLearned / minutes / streak / updatedAt | これまでどおり |
+Temper は `minutesLeft` を今日の負荷に足す想定。`firestore.rules` は変更しない。

@@ -29,7 +29,7 @@
   --ink-2:#4b4337;
   --shu:#d03c21;                        /* 朱。紙の上の印だけに使う */
   --jade:#1b6e45;                       /* 紙の上の「正解」 */
-  --dim:.45;                            /* 背景の暗さ（設定で変える） */
+  --dim:.45;                            /* 背景の暗さ（固定。v1.16.0 で設定から外した） */
   /* 形・余白 */
   --r:10px;--r-l:14px;--rp:5px;--r-sheet:20px;--pill:8px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
@@ -643,3 +643,15 @@ body[data-dir="back"] .screen.active{animation:scr-back .52s var(--spring-soft)}
 
 /* 動きを減らす設定: 背景も止める */
 @media(prefers-reduced-motion:reduce){#dest-bg,.dest-ghost{animation:none}}
+
+/* ---------- 読み上げボタン（v1.16.0）: うっすら見えて、押すと発音が流れる ---------- */
+.sentence-box{position:relative}
+.spk{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--text);opacity:.34;cursor:pointer;transition:opacity .15s,background .15s;-webkit-tap-highlight-color:transparent}
+.spk:hover,.spk:focus-visible{opacity:.8;background:rgba(255,255,255,.08)}
+.spk:active{opacity:1}
+#q-spk{position:absolute;top:4px;right:4px}
+.spk.in{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px}
+.choice-btn:has(.spk.in){padding-right:52px}
+.feedback.quiet{background:transparent;padding:0;flex-direction:row;justify-content:flex-end;min-height:0}
+.feedback .spk{align-self:flex-end}
+.sentence-box .spk{color:var(--ink)}

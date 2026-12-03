@@ -37,6 +37,7 @@ const _ICON_PATHS = {
   stack: '<path d="M4 7l8-3.5L20 7l-8 3.5z"/><path d="M4 12l8 3.5 8-3.5"/><path d="M4 17l8 3.5 8-3.5"/>',
   sliders: '<line x1="4" y1="8" x2="20" y2="8"/><circle cx="9" cy="8" r="2.4"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="15" cy="16" r="2.4"/>',
   play: '<path d="M7 5l12 7-12 7z"/>',
+  speaker: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/>',
   flag: '<path d="M6 21V4"/><path d="M6 5h11l-2.5 3.5L17 12H6"/>',
 };
 const ICON = {};
@@ -163,7 +164,6 @@ function showScreen(id) {
   if (id === 'settings') initSettings();
   if (id === 'words') renderWords();
   if (id === 'journal') renderJournal();
-  if (typeof applyDim === 'function') applyDim();
   ensureAmbientScenery(id);
   window.scrollTo({ top: 0, behavior: 'instant' });
 }

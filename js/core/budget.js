@@ -1,12 +1,12 @@
 /* CoroK — 1日の量の制御（js/core/budget.js）。docs/IMPLEMENTATION.md 8章
    画面にも保存先にも依存しない純粋なロジック。node でもブラウザでも動く（CK.Budget / module.exports）。
-   ・今日の旅程: 1回の問題数は sessionSize（既定20）。想定時間も返す
+   ・今日の旅程: 1回の問題数は sessionSize。想定時間も返す。1日の上限 dailyCap に達したら新規は止める（復習は reviewMax まで）。これらの値は js/core/load.js が自動で決める
    ・新規: 1日の新規上限を守る。期限切れが sessionSize 以上なら半分、sessionSize×2 以上なら 0
    ・復習: reviewMax（1日）を超えた分は翌日以降へ。古い順
    ・間違えた問題（retry）は最初に出す
    ・同じ項目の別の種類は、同じ日・同じ回に出さない
    ・保留（held）の項目は出さない
-   ・kind（'all' | 'word' | 'colloc' | 'term'）を渡すと、その種類の項目だけから組む（種類の切り替え）
+   ・kind（'memo'＝単語＋用語 | 'colloc' | 'all' | 'word' | 'term'）を渡すと、その種類の項目だけから組む（学習のモードの切り替え）
    ・答え方（4択／入力）は、問題ごとに記録された学習の段階から自動で決まる（js/core/learn.js）。想定時間もそれで数える */
 (function (root) {
   'use strict';
@@ -16,7 +16,8 @@
   const TERM = () => root.CK.Term;
   const LEARN = () => root.CK.Learn;
 
-  const DEFAULTS = { sessionSize: 20, newCardsPerDay: 20, reviewMax: 200, retention: 0.9, leechLimit: 8 };
+  // v1.16.0: 量は js/core/load.js が毎日自動で決める（ユーザーは選ばない）。ここは、渡されなかったときの既定
+  const DEFAULTS = { sessionSize: 20, newCardsPerDay: 20, reviewMax: 200, retention: 0.9, leechLimit: 8, dailyCap: 100000 };
   const SEC_DEFAULT = { choice: 15, input: 30 };
 
   const num = (v, d, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
@@ -28,6 +29,7 @@
       reviewMax: num(s.reviewMax, DEFAULTS.reviewMax, 0, 10000),
       retention: typeof s.retention === 'number' && isFinite(s.retention) ? Math.min(0.95, Math.max(0.8, s.retention)) : DEFAULTS.retention,
       leechLimit: num(s.leechLimit, DEFAULTS.leechLimit, 2, 100),
+      dailyCap: num(s.dailyCap, DEFAULTS.dailyCap, 0, 100000),
     };
   }
 
@@ -50,14 +52,17 @@
 
   /** 候補（出題できるカード）を集める。held・不正な項目は除く */
   const KINDS = ['word', 'colloc', 'term'];
+  // 学習のモード（v1.16.0）: 暗記＝単語＋用語、コロケ。古い値（all / word / term）も読める
+  const GROUPS = { memo: ['word', 'term'], colloc: ['colloc'], word: ['word'], term: ['term'] };
+  const inGroup = (kindName, group) => !GROUPS[group] || GROUPS[group].includes(kindName);
   function candidates(items, deckId, now, kind) {
     const S = SRS(), C = COLLOC(), T = TERM();
     const today = dayKey(now);
-    const only = KINDS.includes(kind) ? kind : null;
+    const only = GROUPS[kind] ? kind : null;
     const out = [];
     for (const it of items) {
       if (!it || String(it.deckId) !== String(deckId) || it.held) continue;
-      if (only && S.kindOf(it) !== only) continue;
+      if (only && !inGroup(S.kindOf(it), only)) continue;
       if (it.kind === 'colloc' && !C.isValid(it)) continue;
       if (it.kind === 'term' && !T.isValid(it)) continue;
       const keys = S.keysOf(it);
@@ -102,6 +107,8 @@
     const picked = [], usedItems = new Set();
     const take = (c, bucket) => { picked.push({ itemId: c.itemId, key: c.key, bucket, fmt: LEARN().formatFor(c.item, c.key, SRS().stored(c.item, c.key, now), pref) }); usedItems.add(String(c.itemId)); };
 
+    // 1日の上限（dailyCap）に達したあとも、期限が来た復習は reviewMax まで出す（復習が先。新規だけを止める）
+    const capLeft = Math.max(0, L.dailyCap - (today.studied || 0));
     let reviewCount = 0, retryCount = 0;
     for (const c of dueAll) {
       if (picked.length >= L.sessionSize || reviewCount + retryCount >= reviewLeft) break;
@@ -113,6 +120,8 @@
 
     // 新規: 項目の作成順。コロケは recall → cloze → pick の順に、項目あたり1種類だけ
     let newCount = 0;
+    const newRoom = Math.max(0, capLeft - picked.length);
+    newLimit = Math.min(newLimit, newRoom);
     if (newLimit > 0 && picked.length < L.sessionSize) {
       const news = cand.filter(c => c.isNew).sort((a, b) => (Number(a.itemId) - Number(b.itemId)) || (a.order - b.order));
       for (const c of news) {
@@ -145,7 +154,7 @@
   }
   const release = item => { delete item.held; delete item.heldAt; if (item.srs) for (const k of Object.keys(item.srs)) if (item.srs[k]) item.srs[k].miss = 0; return item; };
 
-  const api = { DEFAULTS, limits, dayKey, avgSeconds, candidates, plan, applyLeech, release };
+  const api = { DEFAULTS, GROUPS, inGroup, limits, dayKey, avgSeconds, candidates, plan, applyLeech, release };
   CK.Budget = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

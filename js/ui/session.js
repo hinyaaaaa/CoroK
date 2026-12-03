@@ -1,6 +1,6 @@
 /* CoroK — 出題の画面（js/ui/session.js）
    路線（出発地 → 目的地。1問が1区間で、答えた結果がそのまま路線の色になる）・問題・答える部品・正誤のフィードバック。
-   状態と採点は js/legacy/app.js（QUIZ）。ここは描くだけ。 */
+   状態と採点は js/app/quiz.js。読み上げは js/ui/speech.js。ここは描くだけ。 */
 
 /* ---------- 路線（1問が1区間。答えた結果がそのまま色になる。場所の名前は出さず、到着で見せる） ---------- */
 function updateProgress() {
@@ -23,8 +23,25 @@ function updateProgress() {
   el.setAttribute('aria-valuetext', `${n}問中 ${Math.min(n, qIdx + 1)}問目（正解 ${qOk}・不正解 ${qNg}）`);
 }
 
+/* ---------- 読み上げボタン（うっすら。押したときだけ読む） ---------- */
+const spkBtn = (text, label, inChoice) => (CK.Speech && CK.Speech.supported() && CK.Speech.speakable(text))
+  ? `<${inChoice ? 'span' : 'button type="button"'} class="spk${inChoice ? ' in' : ''}" data-say="${esc(CK.Speech.clean(text))}" ${inChoice ? 'role="button"' : ''} aria-label="${esc(label)}">${ICON.speaker(20, 1.8)}</${inChoice ? 'span' : 'button'}>` : '';
+/** 問題を読み上げる文: 単語・用語は問題文、コロケは見出しと例文（空欄は間にする） */
+function promptSpeech(q) {
+  if (q.kind !== 'colloc') return q.text;
+  return [q.head, q.segs ? q.segs.map(s => (s.blank ? ' … ' : s.text)).join('') : ''].filter(Boolean).join('. ');
+}
+/** 答えを読み上げる文: コロケは完成した例文（無ければ答えの語句）、単語・用語は答え */
+function answerSpeech(q) {
+  if (q.kind === 'colloc') return q.example || (q.segs ? q.segs.map((s, i) => s.text != null && !s.blank ? s.text : '').join('') : '') || q.display;
+  return q.display;
+}
+
 /* ---------- 問題 ---------- */
 function renderPrompt(q) {
+  const old = document.getElementById('q-spk'); if (old) old.remove();
+  const sp = spkBtn(promptSpeech(q), '問題の発音を聞く');
+  if (sp) { const card = document.getElementById('q-card'); card.insertAdjacentHTML('beforeend', sp); card.lastElementChild.id = 'q-spk'; }
   const L = document.getElementById('q-prompt-label'), P = document.getElementById('q-prompt');
   L.textContent = q.label;
   const memo = document.getElementById('q-memo');
@@ -57,7 +74,7 @@ function buildAnswerUI(area, q) {
       btn.dataset.key = String(i + 1);
       btn.dataset.value = opt;
       btn.innerHTML = `<span class="choice-key" aria-hidden="true">${i + 1}</span><span class="choice-label ${langClass(opt)}">${esc(opt)}</span>`
-        + `<span class="choice-mark ok" aria-hidden="true">${ICON.check(22, 2.6)}</span><span class="choice-mark ng" aria-hidden="true">${ICON.close(20, 2.6)}</span>`;
+        + `<span class="choice-mark ok" aria-hidden="true">${ICON.check(22, 2.6)}</span><span class="choice-mark ng" aria-hidden="true">${ICON.close(20, 2.6)}</span>` + spkBtn(opt, '発音を聞く', true);
       btn.onclick = () => selectChoice(btn, opt);
       grid.appendChild(btn);
     });
@@ -101,9 +118,10 @@ function showFeedback(o) {
   const parts = [];
   if (!o.ok && q.format !== 'choice' && q.kind !== 'colloc') parts.push(`<div class="fb-ans"><strong class="${langClass(q.display)}">${esc(q.display)}</strong></div>`);
   if (!o.ok && q.kind === 'colloc' && q.example) parts.push(`<span class="fb-example">${esc(q.example)}</span>`);
-  if (!parts.length) { f.className = 'feedback'; f.innerHTML = ''; return; }
-  f.className = 'feedback ' + (o.ok ? 'ok' : 'ng');
-  f.innerHTML = parts.join('');
+  const sp = spkBtn(answerSpeech(q), '答えの発音を聞く');
+  if (!parts.length && !sp) { f.className = 'feedback'; f.innerHTML = ''; return; }
+  f.className = 'feedback ' + (o.ok ? 'ok' : 'ng') + (parts.length ? '' : ' quiet');
+  f.innerHTML = parts.join('') + sp;
 }
 /** 次の札へ行く直前、いまの札と答えの領域が左へ抜ける */
 function leaveCardAnim() {

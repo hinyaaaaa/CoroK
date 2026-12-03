@@ -97,7 +97,10 @@ ok(r.today.studied === 20 && r.today.newLearned === 8 && r.today.sessions === 1 
 r = D.addSession(r.today, r.streak, { studied: 5, newLearned: 0, reviewed: 5, correct: 5, seconds: 90 }, NOW + 3600000);
 ok(r.today.studied === 25 && r.today.sessions === 2 && r.streak.count === 1, '同じ日は足し込み・連続日数は増えない');
 const rec = D.record(r.today, r.streak, NOW);
-ok(JSON.stringify(Object.keys(rec).sort()) === JSON.stringify(['date', 'minutes', 'newLearned', 'streak', 'studied', 'updatedAt']) && rec.minutes === 7 && rec.date === '2026-11-25', 'cr_daily の形（date/studied/newLearned/minutes/streak/updatedAt）', rec);
+const rec2 = D.record(r.today, r.streak, NOW, { planned: 100, secPerCard: 12, due: 7 });
+ok(rec2.planned === 100 && rec2.remaining === 75 && rec2.minutesLeft === 15 && rec2.due === 7, 'cr_daily: 今日の目安・残り・かかる分・復習の数（Temper が読む）', rec2);
+ok(D.record(r.today, r.streak, NOW, { planned: 10 }).remaining === 0, '残りは 0 を下回らない');
+ok(JSON.stringify(Object.keys(rec).sort()) === JSON.stringify(['date', 'due', 'minutes', 'minutesLeft', 'newLearned', 'planned', 'remaining', 'streak', 'studied', 'updatedAt']) && rec.minutes === 7 && rec.date === '2026-11-25', 'cr_daily の形（date/studied/newLearned/minutes/streak/updatedAt + planned/remaining/minutesLeft/due）', rec);
 r = D.addSession(r.today, r.streak, { studied: 1, seconds: 10 }, NOW + DAY);
 ok(r.today.date === '2026-11-26' && r.today.studied === 1 && r.streak.count === 2, '翌日は集計をやり直し、連続日数 +1');
 r = D.addSession(r.today, r.streak, { studied: 1, seconds: 10 }, NOW + 3 * DAY);

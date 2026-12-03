@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """データの出し入れの通し検査（実ブラウザ）: VocaAir バックアップの取り込み → 追加／置き換え → 控えから戻す →
-JSON・CSV・Excel の書き出し → 書き出したものの読み戻し。使い方: python3 tests/test_data.py"""
+JSON のバックアップ（設定の画面）と、CSV・Excel の取り込み。表で書き出す機能は v1.16.0 で廃止。使い方: python3 tests/test_data.py"""
 import functools, http.server, json, os, socketserver, subprocess, sys, tempfile, threading, zipfile, re
 from playwright.sync_api import sync_playwright
 
@@ -34,7 +34,7 @@ with sync_playwright() as p:
     pg.goto(f'http://127.0.0.1:{PORT}/index.html'); pg.wait_for_timeout(700)
     st = lambda: pg.evaluate("()=>({decks:JSON.parse(localStorage.getItem('cr_decks')||'[]'),words:JSON.parse(localStorage.getItem('cr_words')||'[]')})")
     modal = lambda: pg.inner_text('#import-summary')
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
+    pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
 
     # 1. VocaAir のバックアップを空の端末へ（プレビュー → 追加）
     pg.set_input_files('#restore-file', legacy_path); pg.wait_for_timeout(500)
@@ -51,7 +51,7 @@ with sync_playwright() as p:
     ok(len(snaps) == 1 and snaps[0]['reason'] == '追加の前', '反映前の状態を控えた', snaps)
 
     # 2. 同じファイルをもう一度（増えない）
-    pg.evaluate("showScreen('data')"); pg.set_input_files('#restore-file', legacy_path); pg.wait_for_timeout(500)
+    pg.evaluate("showScreen('settings')"); pg.set_input_files('#restore-file', legacy_path); pg.wait_for_timeout(500)
     t = modal()
     ok('重複 1929 件' in t and pg.is_disabled('#import-add-btn'), '同じファイルは全件重複で、「追加」が押せない', t.replace('\n', ' / ')[:140])
     pg.click("#modal-import .btn.ghost"); pg.wait_for_timeout(200)
@@ -70,7 +70,7 @@ with sync_playwright() as p:
     small = pg.evaluate("""CK.IO.buildBackup({decks:[{id:7,name:'置換後',createdAt:1}], items:[
         {id:70.5,deckId:7,word:'alpha',trans:'あ'},{id:71.5,deckId:7,word:'beta',trans:'べ'},{id:72.5,deckId:7,kind:'colloc',phrase:'make a {{decision}}',trans:'決断する'}], settings:{dim:0.3}})""")
     small_path = os.path.join(TMP, 'small.json'); json.dump(small, open(small_path, 'w', encoding='utf-8'))
-    pg.evaluate("showScreen('data')"); pg.set_input_files('#restore-file', small_path); pg.wait_for_timeout(400)
+    pg.evaluate("showScreen('settings')"); pg.set_input_files('#restore-file', small_path); pg.wait_for_timeout(400)
     ok('CoroK のバックアップ' in modal() and '消え、ファイルの内容になります' in modal(), 'CoroK 形式のプレビュー（置き換えると…の説明つき）')
     pg.click('#import-replace-btn'); pg.wait_for_timeout(300)
     ok(pg.is_visible('#modal-confirm') and 'いまのデータをファイルの内容に置き換えます' in pg.inner_text('#confirm-msg'), '置き換えは確認が出る')
@@ -78,12 +78,12 @@ with sync_playwright() as p:
     pg.click('#confirm-ok-btn'); pg.wait_for_timeout(600)
     s = st()
     ok(len(s['decks']) == 1 and len(s['words']) == 3 and any(w.get('kind') == 'colloc' for w in s['words']), '置き換え後: ファイルの内容（コロケ項目も保存される）')
-    ok(json.loads(pg.evaluate("localStorage.getItem('cr_settings')"))['dim'] == 0.3, '設定も置き換わる')
+    ok('dim' not in (json.loads(pg.evaluate("localStorage.getItem('cr_settings')")) or {}), '設定は置き換わるが、古い設定値（背景の暗さ）は読み捨てる')
     pg.evaluate("openDeckSheet()"); pg.wait_for_timeout(450)
     ok(pg.evaluate("document.querySelectorAll('.deck-row').length") == 1 and '3 項目' in pg.inner_text('.deck-row') and 'コロケ 1' in pg.inner_text('.deck-row'), 'ホームに反映（コロケも項目に数える＝3 項目・コロケ 1）', pg.inner_text('.deck-row').replace('\n', ' '))
 
     # 5. 控えから戻す
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(400)
+    pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(400)
     ok('件の控え' in pg.inner_text('#snapshot-btn') and not pg.is_disabled('#snapshot-btn'), '「直前の状態に戻す」が使える', pg.inner_text('#snapshot-btn'))
     pg.click('#snapshot-btn'); pg.wait_for_timeout(300)
     ok('単語帳 3 冊・項目 1929 件' in pg.inner_text('#confirm-sub'), '戻す前に、控えの中身（3冊・1,929件）を見せる', pg.inner_text('#confirm-sub'))
@@ -97,7 +97,7 @@ with sync_playwright() as p:
     # 控えを作れない環境では置き換えを止める
     pg.evaluate("() => { window.__save = CK.Snapshots.save; CK.Snapshots.save = () => Promise.reject(new Error('x')); }")
     before = len(st()['words'])
-    pg.evaluate("showScreen('data')"); pg.set_input_files('#restore-file', small_path); pg.wait_for_timeout(400)
+    pg.evaluate("showScreen('settings')"); pg.set_input_files('#restore-file', small_path); pg.wait_for_timeout(400)
     pg.click('#import-replace-btn'); pg.wait_for_timeout(200); pg.click('#confirm-ok-btn'); pg.wait_for_timeout(500)
     ok(len(st()['words']) == before, '控えを保存できないときは、置き換えを中止してデータを変えない')
     pg.evaluate("() => { CK.Snapshots.save = window.__save; closeModal('modal-import'); }")
@@ -110,34 +110,46 @@ with sync_playwright() as p:
     ok(len(exp['decks']) == 3 and len(exp['items']) == 1929 and all(i['kind'] == 'word' for i in exp['items']) and set(exp) >= {'decks', 'items', 'settings', 'journey', 'exportedAt', 'appVersion'}, '書き出した中身（3冊・1,929件・kind つき）')
     orig = st()
     pg.evaluate("localStorage.removeItem('cr_decks'); localStorage.removeItem('cr_words')"); pg.reload(); pg.wait_for_timeout(700)
-    pg.evaluate("showScreen('data')"); pg.set_input_files('#restore-file', path); pg.wait_for_timeout(500); pg.click('#import-add-btn'); pg.wait_for_timeout(600)
+    pg.evaluate("showScreen('settings')"); pg.set_input_files('#restore-file', path); pg.wait_for_timeout(500); pg.click('#import-add-btn'); pg.wait_for_timeout(600)
     back = st()
     key = lambda ws: sorted((str(w['id']), w['word'], w['trans'], w['deckId']) for w in ws)
     ok(key(back['words']) == key(orig['words']) and sorted(d['id'] for d in back['decks']) == sorted(d['id'] for d in orig['decks']), '書き出した JSON を読み戻すと、元の中身と一致する')
 
-    # 7. CSV / Excel の書き出し
+    # 7. 表で書き出す機能は無い（v1.16.0 で廃止）。バックアップは設定の画面にある
     pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
-    first = back['decks'][0]
-    pg.select_option('#export-deck-select', str(first['id']))
-    with pg.expect_download() as dl:
-        pg.evaluate("exportTable('csv')")
-    raw = open(dl.value.path(), 'rb').read()
-    txt = raw.decode('utf-8')
-    ok(raw.startswith(b'\xef\xbb\xbf') and txt.splitlines()[0].lstrip('\ufeff') == 'No,単語,意味,メモ' and '\r\n' in txt, 'CSV: BOM つき・見出し行つき・CRLF', dl.value.suggested_filename)
-    n_words = sum(1 for w in back['words'] if w['deckId'] == first['id'])
-    ok(len(txt.strip().split('\r\n')) == n_words + 1, 'CSV の行数 = 単語数 + 見出し', n_words)
-    csv_path = os.path.join(TMP, 'out.csv'); open(csv_path, 'wb').write(raw)
-    with pg.expect_download() as dl:
-        pg.evaluate("exportTable('xlsx')")
-    xl = zipfile.ZipFile(dl.value.path()); wbx = xl.read('xl/workbook.xml').decode('utf-8')
-    ok(dl.value.suggested_filename.endswith('.xlsx') and wbx.count('<sheet ') == 1, 'Excel を書き出せる（この単語帳は 1 シート）', dl.value.suggested_filename)
+    ok(pg.query_selector('#export-deck-select') is None and not pg.evaluate("typeof exportTable === 'function'"), '「表で書き出す」は無い')
+    ok(pg.inner_text('#screen-data .page-title') == '取り込み' and pg.query_selector('#screen-data #restore-file') is None, '取り込みの画面には、取り込みだけがある')
+    pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
+    ok(pg.query_selector('#screen-settings #restore-file') is not None and '書き出す（JSON）' in pg.inner_text('#screen-settings'), 'バックアップ（書き出す・取り込む・戻す）は設定の画面にある')
 
-    # 8. 書き出した CSV を取り込みで読み戻す（既存の取り込み画面）
-    pg.evaluate("showScreen('data')"); pg.set_input_files('#file-input', csv_path); pg.wait_for_timeout(700)
+    # 8. CSV と Excel を取り込みで読む（Excel の部品は、Excel を選んだときだけ読み込む）
+    first = back['decks'][0]
+    n_words = 5
+    csv_path = os.path.join(TMP, 'in.csv')
+    open(csv_path, 'wb').write(('\ufeffNo,単語,意味,メモ\r\n' + ''.join(f'{i},csvword{i},意味{i},\r\n' for i in range(1, n_words + 1))).encode('utf-8'))
+    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
+    ok(not pg.evaluate("typeof window.XLSX !== 'undefined'"), 'Excel の部品は、起動時には読み込まない')
+    pg.set_input_files('#file-input', csv_path); pg.wait_for_timeout(700)
     ok(f'{n_words} 語を取り込めます' in pg.inner_text('#preview-count'), 'CSV を取り込み画面で読める', pg.inner_text('#preview-count'))
+    ok(not pg.evaluate("typeof window.XLSX !== 'undefined'"), 'CSV では Excel の部品を読み込まない')
     pg.select_option('#import-deck-select', str(first['id']))
     pg.evaluate("importWords()"); pg.wait_for_timeout(400)
-    ok(len(st()['words']) == len(back['words']) + n_words, 'CSV から語が追加される（この取り込みは従来どおり重複を判定しない）')
+    ok(len(st()['words']) == len(back['words']) + n_words, 'CSV から語が追加される')
+    import openpyxl
+    xl_path = os.path.join(TMP, 'in.xlsx'); wb = openpyxl.Workbook(); ws = wb.active; ws.title = '単語'
+    ws.append(['No', '単語', '意味', 'メモ'])
+    for i in range(1, 4): ws.append([i, f'xlword{i}', f'意味{i}', ''])
+    ws2 = wb.create_sheet('コロケ'); ws2.append(['No', 'フレーズ', '意味']); ws2.append([1, '{{make}} a decision', '決断する'])
+    wb.save(xl_path)
+    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
+    pg.set_input_files('#file-input', xl_path); pg.wait_for_timeout(1200)
+    ok(pg.evaluate("typeof window.XLSX !== 'undefined'") and '3 語を取り込めます' in pg.inner_text('#preview-count'), 'Excel を選ぶと、その時に部品を読み込んで表を読める', pg.inner_text('#preview-count'))
+    pg.click('#import-sheet-tabs button:nth-child(2)'); pg.wait_for_timeout(300)
+    ok('コロケーションの表' in pg.inner_text('#preview-count'), 'シートを切り替えられる（コロケ）', pg.inner_text('#preview-count'))
+    pg.evaluate("clearImport()")
+    big = os.path.join(TMP, 'big.csv'); open(big, 'wb').write(b'a,b\n' + b'x,y\n' * 2_500_000)
+    pg.set_input_files('#file-input', big); pg.wait_for_timeout(500)
+    ok('大きすぎます' in pg.inner_text('#toast') and pg.evaluate("document.getElementById('import-preview').style.display") == 'none', '大きすぎる表（8MB超）は読まない')
     ok(not errs, 'ページエラーなし', errs)
     b.close()
 httpd.shutdown()

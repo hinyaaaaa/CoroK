@@ -33,7 +33,9 @@ for i in (0, 1):
     words[i].update({'state': 'review', 'ef': 2.2, 'interval': 12, 'reps': 4, 'lapses': 1, 'nextDue': NOW - 3 * DAY})
 for w in words[2:]:
     w.update({'state': 'new', 'ef': 2.5, 'interval': 1, 'reps': 0, 'nextDue': 0, 'lapses': 0, 'learningStep': 0})
-seed = {'cr_decks': [{'id': 1, 'name': '英語テスト', 'optFmt': 'input', 'optDir': 'm2w'}], 'cr_words': items + words, 'cr_settings': {'dim': 0.45, 'wrongHold': False, 'sessionSize': 6, 'newCardsPerDay': 20, 'reviewMax': 200, 'retention': 0.9, 'leechLimit': 3}}
+seed = {'cr_decks': [{'id': 1, 'name': '英語テスト', 'optFmt': 'input', 'optDir': 'm2w'}], 'cr_words': items + words, 'cr_settings': {}}
+# 学習量は自動（js/core/load.js）。決まった量で確かめるため、テストだけ上限を差し込む
+OVERRIDE = "window.__CK_LOAD_OVERRIDE={sessionSize:6,newCardsPerDay:20,reviewMax:200,retention:0.9,leechLimit:3,dailyCap:100000,kind:'all'}"
 
 def answer_current(pg, right=True, fmt='input'):
     """いま出ている問題に答える。right=False なら必ず誤答"""
@@ -58,6 +60,7 @@ def answer_current(pg, right=True, fmt='input'):
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+    ctx.add_init_script(OVERRIDE)
     pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
     pg.on('console', lambda m: errs.append('console:' + m.text[:200]) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
@@ -113,7 +116,7 @@ with sync_playwright() as p:
     ok(ls('cr_streak')['count'] == 1, '連続日数 1')
     pend = ls('cr_daily_pending')
     rec = next(iter(pend.values())) if pend else None
-    ok(rec and rec['studied'] == 6 and rec['newLearned'] == 4 and sorted(rec.keys()) == ['date', 'minutes', 'newLearned', 'streak', 'studied', 'updatedAt'], 'cr_daily: ログインなしでも端末に残る', rec)
+    ok(rec and rec['studied'] == 6 and rec['newLearned'] == 4 and sorted(rec.keys()) == ['date', 'due', 'minutes', 'minutesLeft', 'newLearned', 'planned', 'remaining', 'streak', 'studied', 'updatedAt'] and rec['remaining'] == rec['planned'] - 6, 'cr_daily: ログインなしでも端末に残る（今日の目安・残り・かかる分つき）', rec)
     jr = ls('cr_journal')
     ok(jr and jr[-1]['n'] == 6 and jr[-1]['city'], '旅の手帳に1件', jr and jr[-1])
     res_txt = pg.inner_text('#screen-result')
@@ -203,11 +206,11 @@ with sync_playwright() as p:
     back = next(w for w in ls('cr_words') if w['id'] == 200)
     ok('held' not in back and back['srs']['main']['miss'] == 0, '「戻す」で出題に戻り、数え直す')
 
-    # 11. 学習量の設定
-    pg.select_option('#ls-sessionSize', '10'); pg.wait_for_timeout(200)
-    ok(ls('cr_settings')['sessionSize'] == 10, '設定: 1回の問題数を保存')
-    ok(pg.evaluate("planFor(1).sessionSize") == 10, '設定が旅程に反映')
-    pg.evaluate("document.getElementById('learn-more').open=true"); pg.select_option('#ls-retention', '0.95'); ok(ls('cr_settings')['retention'] == 0.95, '設定: 目標の記憶率')
+    # 11. 学習量は自動。設定に選ぶ部品は無く、値を見せるだけ
+    pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
+    ok(pg.query_selector('#ls-sessionSize') is None and pg.query_selector('#ls-retention') is None and pg.query_selector('#learn-more') is None, '設定: 学習量を選ぶ部品は無い')
+    ok('1日の目安' in pg.inner_text('#learn-settings') and '自動' in pg.inner_text('#screen-settings'), '設定: 学習量は自動で決まる（目安だけ見せる）', pg.inner_text('#learn-settings').replace('\n', ' '))
+    ok(pg.evaluate("planFor(1).sessionSize") == 6, '（テストの上限が旅程に反映）')
 
     # 12. 旅の手帳・ナビ
     pg.click('#nav-journal'); pg.wait_for_timeout(300)
@@ -220,22 +223,22 @@ with sync_playwright() as p:
     answer_current(pg, True); pg.wait_for_timeout(300)
     ok(ls('cr_today')['studied'] == t0 and len(ls('cr_journal')) == j0, '自由に練習は、集計・手帳に残さない')
 
-    # 14. 不正解のあとは、既定ではタップで進む（自動で飛ばさない）。路線に結果が色で残る
-    pg.evaluate("(()=>{const s=JSON.parse(localStorage.getItem('cr_settings'));delete s.wrongHold;localStorage.setItem('cr_settings',JSON.stringify(s));})()")
+    # 14. 不正解のあとも自動で進む（選べない）。路線に結果が色で残る。読み上げボタンを押すと、聞き終わるぶん待つ
     pg.evaluate("clearSession(); setDeckOpt(1,'optMode','random'); setDeckOpt(1,'optFmt','choice'); setDeckOpt(1,'optRand',5); startQuizDeck(1,true,'random')"); pg.wait_for_timeout(700)
     ok(pg.evaluate("document.querySelectorAll('#q-route .route-track .seg').length === qCards.length"), '路線: 1問が1区間')
-    answer_current(pg, False, 'choice'); pg.wait_for_timeout(3500)
-    ok(pg.evaluate("qIdx === 0 && qAnswered") and pg.is_visible('#q-next-btn'), '不正解のあとは自動で進まない（タップで進む）')
+    answer_current(pg, False, 'choice'); pg.wait_for_timeout(600)
+    ok(pg.evaluate("qIdx === 0 && qAnswered"), '不正解の直後は、答えを読める間そのまま')
     ok(pg.evaluate("document.querySelectorAll('#q-route .seg.ng').length === 1"), '路線: 間違えた区間が色で残る')
-    pg.click('#q-next-btn'); pg.wait_for_timeout(500)
-    ok(pg.evaluate("qIdx === 1"), '「次へ」で進む')
+    pg.wait_for_timeout(4200)
+    ok(pg.evaluate("qIdx === 1"), '不正解のあとも自動で次へ進む')
     pg.evaluate("clearSession(); leaveQuiz()")
 
-    # 15. 表示の設定
+    # 15. 表示と音の設定は無い（固定）
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
-    pg.evaluate("document.getElementById('ls-dim').value='0.6';document.getElementById('ls-dim').dispatchEvent(new Event('input'));document.getElementById('ls-dim').dispatchEvent(new Event('change'))")
-    ok(abs(ls('cr_settings')['dim'] - 0.6) < 1e-9 and pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--dim').trim()") == '0.6', '設定: 背景の暗さが保存され、画面に反映')
-    pg.select_option('#ls-wrong', '0'); ok(ls('cr_settings')['wrongHold'] is False, '設定: 不正解のあと＝自動で次へ')
+    ok(pg.query_selector('#ls-dim') is None and pg.query_selector('#ls-sound') is None and pg.query_selector('#ls-wrong') is None and pg.query_selector('#scn-n') is None, '設定: 背景の暗さ・音・次へ進む方法・風景の枚数を選ぶ部品は無い')
+    ok(pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--dim').trim()") in ('.45', '0.45'), '背景の暗さは固定（0.45）')
+    ok(not pg.evaluate("typeof playTone !== 'undefined' || typeof applyDim !== 'undefined'"), '音を鳴らす部品は無い')
+    ok('80' in pg.inner_text('#scn-saved'), '風景のオフライン保存は 80 枚が目標（自動）', pg.inner_text('#scn-saved'))
     ok(not errs, 'ページエラーなし', errs[:3])
     b.close()
 

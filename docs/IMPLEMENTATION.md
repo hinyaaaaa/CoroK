@@ -40,7 +40,7 @@ CoroK/
 ├─ index.html
 ├─ manifest.webmanifest        name / short_name を CoroK に
 ├─ sw.js                       VERSION 'corok-shell-vX.Y.Z'
-├─ styles.css
+├─ css/styles.css
 ├─ firestore.rules             変更なし
 ├─ icons/
 ├─ vendor/
@@ -50,7 +50,7 @@ CoroK/
 │   ├─ core/                   store, items, srs, budget, quiz, io（出し入れ）
 │   ├─ ui/                     home, session, journey, editor, settings
 │   └─ sync/                   sync-core, sync-firebase, sync（既存を移動）
-├─ scenery.js, scenery-data.js 既存を引き継ぐ
+├─ js/scenery/scenery.js, scenery-data.js 既存を引き継ぐ
 ├─ tests/
 ├─ tools/audit.py              参照ファイルと版の検査
 ├─ docs/
@@ -220,8 +220,8 @@ const result = scheduler.next(card, new Date(), Rating.Good, ({ card, log }) => 
 | 資料 | 見る点 |
 |---|---|
 | `HANDOFF_VocaAir.md`（リポジトリ内） | 現行のデザイン方針、コントラストと操作領域の基準 |
-| `styles.css`（リポジトリ内） | 色・余白の変数、現行の部品 |
-| `scenery.js` / `scenery-data.js`（リポジトリ内） | 景色の取得と表示の仕組み |
+| `css/styles.css`（リポジトリ内） | 色・余白の変数、現行の部品 |
+| `js/scenery/scenery.js` / `scenery-data.js`（リポジトリ内） | 景色の取得と表示の仕組み |
 | Apple「UI Design Dos and Don'ts」`https://developer.apple.com/design/tips` | タップ領域 44pt × 44pt |
 | Apple Human Interface Guidelines `https://developer.apple.com/design/human-interface-guidelines` | iPhone の操作の作法 |
 | ThinkCards `src/components/card-form` | 穴埋めの入力画面の作り |
@@ -279,3 +279,8 @@ const result = scheduler.next(card, new Date(), Rating.Good, ({ card, log }) => 
 - 出す前に `tools/audit.py` とテストを実行し、結果を報告する。
 - 版を上げるたびに `CHANGES.md` を更新する。
 - 実機でしか確認できないことは、確認済みと書かず、未確認として明記する。
+
+
+## v1.16.0 の追記
+- `js/core/load.js`（学習量の自動調整。`docs/LOAD_DESIGN.md`）、`js/ui/speech.js`（読み上げ）、`js/app/`（旧 `js/legacy/app.js` を3つに分けた）
+- `cr_hist`（日ごとの集計。直近30日。端末ごと）を追加。`cr_daily` に planned / remaining / minutesLeft / due を追加

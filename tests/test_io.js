@@ -1,7 +1,8 @@
-// js/core/io.js のテスト（node）: 往復の一致、VocaAir 旧形式、危険な入力、版の変換、取り込み計画、表（CSV）
+// js/core/io.js のテスト（node）: 往復の一致、VocaAir 旧形式、危険な入力、版の変換、取り込み計画、表（CSV）の読み取り
 const path = require('path');
 const IO = require(path.join(__dirname, '..', 'js', 'core', 'io.js'));
 const { sample } = require('./fixture.js');
+const TW = require('./helper_table.js');   // テスト専用の表の作り手（アプリに書き出し機能は無い）
 let pass = 0, fail = 0;
 const ok = (c, n, x) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + n + (x !== undefined ? '  ' + (typeof x === 'string' ? x : JSON.stringify(x)) : '')); };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -86,28 +87,24 @@ ok(pd.summary.decks.reid === 1 && nd && nd.id !== fx.decks[0].id && pd.items[pd.
 const dupIn = IO.planImport({ decks: [], items: [] }, { decks: [{ id: 1, name: 'a' }], items: [{ id: 1, deckId: 1, kind: 'word', word: 'Apple ', trans: 'りんご' }, { id: 2, deckId: 1, kind: 'word', word: 'apple', trans: 'リンゴ'.replace('リンゴ', 'りんご') }], settings: null, journey: {} }, 'add');
 ok(dupIn.summary.items.new === 1 && dupIn.summary.items.duplicate === 1, '表記ゆれ（大文字小文字・空白）だけの違いは重複とみなす');
 const rep = IO.planImport(cur, p1.data, 'replace');
-ok(rep.items.length === items0.length && rep.summary.removed.items === cur.items.length && rep.settings && rep.settings.dim === 0.45, '置き換えモードはファイルの中身そのもの');
+ok(rep.items.length === items0.length && rep.summary.removed.items === cur.items.length && rep.settings && typeof rep.settings === 'object', '置き換えモードはファイルの中身そのもの');
 ok(eq(IO.planImport(cur, p1.data, 'add').items, IO.planImport(cur, p1.data, 'add').items), '計画は決まった結果になる（乱数なし）');
 
 // 6. 表（CSV）
-const tw = IO.toTable(items0, 'word'), tc = IO.toTable(items0, 'colloc');
+const tw = TW.toTable(items0, 'word'), tc = TW.toTable(items0, 'colloc');
 ok(eq(tw[0], ['No', '単語', '意味', 'メモ']) && tw.length === 1930, '単語の表（見出し + 1,929 行）');
 ok(eq(tc[0], ['No', 'フレーズ', '意味', '例文', '見出し語', 'メモ']) && tc.length === 3, 'コロケの表（見出し + 2 行）');
-const csv = IO.toCsv(tc);
+const csv = TW.toCsv(tc);
 ok(csv.startsWith('\uFEFF') && csv.includes('\r\n'), 'CSV は BOM つき・CRLF');
 const back = IO.parseTable(IO.parseCsv(csv));
 ok(back.kind === 'colloc' && back.skippedHeader && back.rows.length === 2 && back.rows.every(r => r.ok), 'コロケの CSV を書き出して読み戻せる');
 ok(back.rows[1].item.memo === 'メモ,カンマ"引用"\n改行' && back.rows[0].item.example === 'We must make a decision.' && back.rows[0].item.head === 'decision', 'カンマ・引用符・改行・例文・見出し語が往復で一致');
-const w2 = IO.parseTable(IO.parseCsv(IO.toCsv([['No', '単語', '意味', 'メモ'], ['1', '007', '＝ゼロゼロセブン', ''], ['2', '1/2', '二分の一', ' 前後の空白 '], ['3', 'ｱｲｳ', '全角', '']])));
+const w2 = IO.parseTable(IO.parseCsv(TW.toCsv([['No', '単語', '意味', 'メモ'], ['1', '007', '＝ゼロゼロセブン', ''], ['2', '1/2', '二分の一', ' 前後の空白 '], ['3', 'ｱｲｳ', '全角', '']])));
 ok(w2.kind === 'word' && w2.rows[0].item.word === '007' && w2.rows[1].item.word === '1/2' && w2.rows[2].item.word === 'ｱｲｳ', '先頭ゼロ・分数・半角カナを変えない（文字列のまま）');
 const bad = IO.parseTable([['No', 'フレーズ', '意味'], ['1', '{{}} の無いフレーズ', 'x'], ['2', 'a {{b}} c', '']]);
 ok(bad.rows.length === 2 && !bad.rows[0].ok && !bad.rows[1].ok && bad.rows[0].reason.includes('{{ }}'), 'コロケの不備を行ごとに理由つきで知らせる');
 ok(IO.parseTable([['1', 'make a {{decision}}', '決断する'], ['2', 'take {{place}}', '起こる']]).kind === 'colloc', '見出し行が無くても {{ }} が多ければコロケと判定');
 ok(IO.parseCsv('a,b\r\n"x\r\ny",z\r\n').length === 2 && IO.parseCsv('a,b').length === 1 && IO.parseCsv('').length === 0, 'CSV 解析: 引用内の改行・末尾の改行・空');
-const used = [];
-ok(IO.sheetName('a/b:c?', used) === 'a_b_c_' && IO.sheetName('A/B:C?', used) === 'A_B_C_ (2)' && IO.sheetName('x'.repeat(40), used).length === 31, 'シート名: 使えない文字・大小無視の重複・31 文字');
-const tf = IO.tablesForExport(cur.decks, items0);
-ok(tf.length === 4 && tf.every(t => t.rows.length > 1) && new Set(tf.map(t => t.sheet)).size === tf.length, '書き出す表は中身のある種類だけ・シート名は一意', tf.map(t => t.sheet));
 
 // 6. 用語（版 2 で追加）
 const terms = [
@@ -122,16 +119,18 @@ ok(ps.kind === 'term' && ps.term === 'x' && !('word' in ps), '同期用の整形
 const v1 = IO.parseBackup(JSON.stringify({ format: 'corok-backup', schemaVersion: 1, decks: [{ id: 1, name: 'a' }], items: [{ id: 2, deckId: 1, word: 'w', trans: 't' }, { id: 3, deckId: 1, kind: 'colloc', phrase: 'make a {{decision}}', trans: 't' }] }));
 ok(v1.ok && v1.data.items.length === 2 && v1.warnings.some(w => w.includes('変換')), '版 1 のファイルも読める（版 2 へ変換）');
 ok(!IO.parseBackup(JSON.stringify({ format: 'corok-backup', schemaVersion: 3, decks: [], items: [] })).ok, '版 3 のファイルは（この版では）断る');
-const tt = IO.toTable(terms, 'term');
+const tt = TW.toTable(terms, 'term');
 ok(tt[0].join() === 'No,用語,説明,メモ' && tt.length === 3 && tt[1][1] === 'DNA|デオキシリボ核酸', '用語の表（見出し + 2 行）');
-const tb = IO.parseTable(IO.parseCsv(IO.toCsv(tt)));
+const tb = IO.parseTable(IO.parseCsv(TW.toCsv(tt)));
 ok(tb.kind === 'term' && tb.skippedHeader && tb.rows.length === 2 && tb.rows.every(r => r.ok) && tb.rows[1].item.term === 'TCP/IP' && tb.rows[1].item.memo === 'メモ,カンマ', '用語の CSV を書き出して読み戻せる（/ を含む用語もそのまま）');
 const tbad = IO.parseTable([['No', '用語', '説明'], ['1', '説明の無い用語', ''], ['2', '', '用語の無い説明']]);
 ok(tbad.kind === 'term' && tbad.rows.length === 2 && tbad.rows.every(r => !r.ok && r.reason.includes('用語')), '用語の不備を行ごとに理由つきで知らせる');
 ok(IO.parseTable([['No', '用語', '定義'], ['1', 'a', 'b']]).kind === 'term', '見出しが「用語／定義」でも用語の表と判定');
 const plan = IO.planImport({ decks: fx.decks.map(d => ({ ...d })), items: [] }, { decks: [fx.decks[0]], items: terms.concat([{ ...terms[0], id: 9 }]), settings: null, journey: {} }, 'add');
 ok(plan.summary.items.new === 2 && plan.summary.items.duplicate === 1, '同じ中身の用語は重複として取り込まない', plan.summary.items);
-const tfx = IO.tablesForExport(fx.decks, items0.concat(terms));
-ok(tfx.some(t => t.kind === 'term' && t.sheet.endsWith('_用語')) && new Set(tfx.map(t => t.sheet)).size === tfx.length, '書き出す表に用語が加わる', tfx.map(t => t.sheet));
+// 7. 設定（v1.16.0: 選べるものを無くした。古い値は読み捨てる）
+const cs = IO.cleanSettings({ dim: 0.9, soundOn: true, wrongHold: false, sessionSize: 99, newCardsPerDay: 99, reviewMax: 9, retention: 0.8, leechLimit: 3, other: 1 });
+ok(cs && !['dim', 'soundOn', 'wrongHold', 'sessionSize', 'newCardsPerDay', 'reviewMax', 'retention', 'leechLimit'].some(k => k in cs), '古い設定値（学習量・暗さ・音・次へ進む方法）は読み捨てる', cs);
+ok(!('toTable' in IO) && !('toCsv' in IO) && !('tablesForExport' in IO), '表で書き出す部品は無い');
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

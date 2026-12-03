@@ -33,7 +33,7 @@ terms = [{'id': 300 + i, 'deckId': 1, 'kind': 'term', 'term': t, 'trans': d, 'me
 terms[2]['srs'] = {'recall': card(10)}    # 用語を思い出す：定着 → 入力
 seed = {'cr_decks': [{'id': 1, 'name': '混合'}, {'id': 2, 'name': '単語だけ'}],
         'cr_words': words + colloc + terms + [{'id': 900, 'deckId': 2, 'kind': 'word', 'word': 'solo', 'trans': 'ひとり', 'memo': ''}],
-        'cr_settings': {'dim': 0.45, 'wrongHold': False, 'sessionSize': 20, 'newCardsPerDay': 50, 'reviewMax': 200}}
+        'cr_settings': {}}
 
 def current(pg):
     return pg.evaluate("({kind:qQ.kind,key:qQ.key,format:qQ.format,dir:qQ.dir||null,mode:qQ.mode||null,id:qQ.itemId,correct:qQ.correct,n:(qQ.choices||[]).length,label:qQ.label})")
@@ -62,6 +62,7 @@ def ask(pg, deck, item, key, **opt):
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+    ctx.add_init_script("window.__CK_LOAD_OVERRIDE={sessionSize:20,newCardsPerDay:50,reviewMax:200,dailyCap:100000}")
     pg = ctx.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
     pg.on('console', lambda m: errs.append('console:' + m.text[:200]) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
@@ -71,30 +72,30 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_timeout(800)
     ls = lambda k: pg.evaluate("(k)=>JSON.parse(localStorage.getItem(k)||'null')", k)
 
-    # 1. 種類の切り替え（ホーム）
+    # 1. 学習のモード切り替え（ホーム）: 暗記（単語＋用語）／コロケ
     kinds = pg.evaluate("[...document.querySelectorAll('.kind-seg .kind-item')].map(b=>b.textContent)")
-    ok(kinds == ['すべて', '単語', 'コロケ', '用語'], 'ホーム: 3種類のある単語帳に切り替えが出る', kinds)
+    ok(kinds == ['暗記', 'コロケ'], 'ホーム: 暗記／コロケ の切り替えが出る', kinds)
     ok(pg.evaluate("[...document.querySelectorAll('.kind-seg .kind-item')].every(b=>b.getBoundingClientRect().height>=44)"), '切り替えの高さは 44px 以上')
-    all_n = pg.evaluate("planFor(1).cards.length")
-    pg.click('.kind-item[data-kind="term"]'); pg.wait_for_timeout(300)
-    ok(ls('cr_decks')[0].get('optKind') == 'term', '用語を選ぶと単語帳に保存される')
+    ok(pg.evaluate("document.querySelector('.kind-item.active').dataset.kind") == 'memo', '未選択のときは、項目の多いほう（暗記: 単語6＋用語6）')
     cards = pg.evaluate("planFor(1).cards")
-    ok(len(cards) == 6 and all(300 <= c['itemId'] < 400 for c in cards), '用語だけで今日の旅程を組む（6項目）', len(cards))
-    ok(pg.evaluate("document.querySelectorAll('#home-today .dots i').length") == 6 and pg.evaluate("document.querySelector('.kind-item.active').dataset.kind") == 'term', 'チケットの印が用語の数・選択中の表示')
-    pg.click('.kind-item[data-kind="word"]'); pg.wait_for_timeout(250)
-    ok(all(200 <= c['itemId'] < 300 for c in pg.evaluate("planFor(1).cards")), '単語だけに切り替えられる')
-    pg.click('.kind-item[data-kind="colloc"]'); pg.wait_for_timeout(250)
-    ok(all(100 <= c['itemId'] < 200 for c in pg.evaluate("planFor(1).cards")), 'コロケだけに切り替えられる')
-    pg.click('.kind-item[data-kind="all"]'); pg.wait_for_timeout(250)
-    ok(pg.evaluate("planFor(1).cards.length") == all_n and all_n > 6, 'すべてに戻すと全部が混ざる', all_n)
-    pg.evaluate("setDeckOpt(1,'optKind','term')")
+    ok(cards and all(200 <= c['itemId'] < 100000 and not (100 <= c['itemId'] < 200) for c in cards), '暗記モード: コロケは出ない')
+    pg.click('.kind-item[data-kind="colloc"]'); pg.wait_for_timeout(300)
+    ok(ls('cr_decks')[0].get('optKind') == 'colloc', 'コロケを選ぶと単語帳に保存される')
+    cards = pg.evaluate("planFor(1).cards")
+    ok(len(cards) == 4 and all(100 <= c['itemId'] < 200 for c in cards), 'コロケだけで今日の旅程を組む（4項目）', len(cards))
+    ok(pg.evaluate("document.querySelectorAll('#home-today .dots i').length") == 4 and pg.evaluate("document.querySelector('.kind-item.active').dataset.kind") == 'colloc', 'チケットの印がコロケの数・選択中の表示')
+    pg.click('.kind-item[data-kind="memo"]'); pg.wait_for_timeout(250)
+    ok(all(not (100 <= c['itemId'] < 200) for c in pg.evaluate("planFor(1).cards")), '暗記に戻すと、単語と用語だけ')
     pg.evaluate("selectDeck(2)"); pg.wait_for_timeout(300)
-    ok(pg.evaluate("document.querySelectorAll('.kind-seg').length") == 0, '1種類しかない単語帳には、切り替えを出さない')
-    pg.evaluate("selectDeck(1)"); pg.wait_for_timeout(300)
-    pg.evaluate("setDeckOpt(1,'optKind','all')")
+    ok(pg.evaluate("document.querySelectorAll('.kind-seg').length") == 1, '単語しかない単語帳にも、切り替えを出す')
+    pg.click('.kind-item[data-kind="colloc"]'); pg.wait_for_timeout(300)
+    ok('コロケの項目は、まだありません' in pg.inner_text('#home-today'), '項目の無いモードは、その旨を出す', pg.inner_text('#home-today').replace('\n', ' '))
+    pg.evaluate("setDeckOpt(2,'optKind','memo'); selectDeck(1)"); pg.wait_for_timeout(300)
+    # 以降は種類を細かく指定して確かめる（テスト専用の差し込み。画面では選べない）
+    pg.evaluate("window.__CK_LOAD_OVERRIDE.kind='all'")
 
     # 2. 用語の出題（新規: 説明を選ぶ・4択）。自己評価は入力させない
-    pg.evaluate("setDeckOpt(1,'optKind','term')")
+    pg.evaluate("window.__CK_LOAD_OVERRIDE.kind='term'")
     pg.evaluate("clearSession(); startQuizDeck(1,true)"); pg.wait_for_timeout(700)
     q = current(pg)
     ok(q['kind'] == 'term' and q['key'] == 'define' and q['format'] == 'choice' and q['n'] == 4 and q['mode'] == 'define', '新しい用語は「説明を選ぶ」の4択', q)
@@ -115,7 +116,7 @@ with sync_playwright() as p:
     pg.evaluate("clearSession(); leaveQuiz()")
 
     # 3. 答え方・向きの自動判断（単語）
-    pg.evaluate("setDeckOpt(1,'optKind','all')")
+    pg.evaluate("window.__CK_LOAD_OVERRIDE.kind='all'")
     ask(pg, 1, 200, 'main'); q = current(pg)       # 定着（安定性 30 日）
     ok(q['format'] == 'input' and q['dir'] == 'm2w' and q['label'] == '意味', '定着した単語は 入力・意味→単語', q)
     ask(pg, 1, 201, 'main'); q = current(pg)       # まだ弱い（1.5 日）
@@ -202,9 +203,8 @@ with sync_playwright() as p:
     imp = [w for w in after if w.get('term') in ('TCP/IP', 'HTTP|ハイパーテキスト転送プロトコル')]
     ok(len(after) == before + 2 and len(imp) == 2 and all(w['kind'] == 'term' for w in imp), '用語2件を取り込み（TCP/IP の / はそのまま）', len(after) - before)
 
-    # 8. 書き出し → 用語の表
-    tb = pg.evaluate("CK.IO.tablesForExport(loadDecks(), loadWords(), 1).map(t=>t.sheet)")
-    ok(any(s.endswith('_用語') for s in tb), '書き出しの表に「用語」が加わる', tb)
+    # 8. 表で書き出す機能は無い（v1.16.0 で廃止）
+    ok(not pg.evaluate("typeof CK.IO.tablesForExport === 'function' || typeof exportTable === 'function'"), '表で書き出す部品は無い')
 
     ok(not errs, 'ページエラーなし', errs[:3])
     b.close()

@@ -5,6 +5,14 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 
 リポジトリ: `hinyaaaaa/CoroK`
 
+
+## v1.16.0 で変わったこと（まずここ）
+- 設定で選べるものを無くした: 学習量（`js/core/load.js` が自動）、背景の暗さ（固定 0.45）、音（鳴らさない。コードも無い）、不正解のあとの動き（常に自動で進む）、風景の保存枚数（80固定）。古い値は `io.cleanSettings` が読み捨てる
+- テスト専用の差し込み `window.__CK_LOAD_OVERRIDE`（量・種類を固定する）。アプリ本体は設定しない。ブラウザ検査はこれで決まった量にしている
+- モード: 暗記（単語＋用語）／コロケ。`optKind` は `memo` | `colloc`（古い `all` などは項目の多いほうにする）
+- 表で書き出す機能は削除。取り込み（CSV/Excel）は残る。Excel の部品は選んだときだけ読み込む（`js/ui/data.js` の `loadXlsx`）
+- Temper 連携: `docs/SYNC_SETUP.md` の最後。Temper 側で `cr_daily` を読む処理は **未実装**（Temper のリポジトリで行う）
+
 ## v1.15.0 で変わったこと（先に読む）
 - 項目の種類が3つに: `word` / `colloc` / **`term`（用語: `term`・`trans`。別の言い方は `|`）**。用語の記録キーは `srs.define` / `srs.recall`。**設計の根拠と自動判断の決まりは `docs/MEMORY_DESIGN.md`**
 - 答え方（`optFmt`）・単語の向き（`optDir`）の既定は **`'auto'`**。実際の4択／入力・向きは、問題を作る時点（`buildQuestion`）に `CK.Learn`（`js/core/learn.js`）が記録から決める。`'choice'`/`'input'`・`'m2w'`/`'w2m'` は固定の指定として残る
@@ -70,7 +78,7 @@ CoroK（コロケー）は、VocaAir v1.11.0 の後継アプリ。英語・古�
 
 ## ファイル構成（v1.14.0）
 ```
-index.html / styles.css / manifest.webmanifest / sw.js / firestore.rules / icons/ / vendor/
+index.html / css/styles.css / manifest.webmanifest / sw.js / firestore.rules / icons/ / vendor/
 js/core/version.js        … 版と識別子の唯一の定義（CK.VERSION など）
 js/core/learn.js          … 段階・答え方・向き・採点・紛らわしい誤答の自動判断（CK.Learn）
 js/core/term.js           … 用語の解析・出題・判定（CK.Term）
@@ -78,11 +86,11 @@ js/core/io.js             … バックアップ JSON・取り込みの計画・
 js/core/snapshot.js       … 取り込み前の控え（IndexedDB `corok-snapshots`、3世代。CK.Snapshots）
 js/ui/kit.js              … 画面の共通部品（アイコン・通知・シート・確認・画面遷移・朱印とリングの描画）
 js/ui/home.js / session.js / arrival.js / journal.js / words.js / data.js / settings.js / boot.js … 画面ごとの描画と操作
-js/legacy/app.js          … データ層・復習の計算・出題エンジン・景色の管理だけが残った（604行）。次の機会に js/core へ移して無くす
+js/app/store.js, quiz.js, journey.js … 保存と設定／出題エンジン／旅と背景（v1.16.0 で js/legacy/app.js を分けた）
 js/sync/sync-core.js      … 同期エンジン（CK.SyncCore）
 js/sync/sync-firebase.js  … Firebase 接続（CK.SyncFirebase）
 js/sync/sync.js           … 同期の画面・ログイン（CK.Sync）
-scenery.js, scenery-data.js … 景色（CK.Scenery）
+js/scenery/scenery.js, scenery-data.js … 景色（CK.Scenery）
 tools/audit.py            … 参照ファイル・版・保存先の名前・外部通信先・rules の検査
 tools/check.sh            … 監査 + 構文検査 + 全テスト（push 時の自動検査と同じ）
 tests/                    … test_io.js（出し入れの単体）/ test_data.py（出し入れの通し・実ブラウザ）/ test_sync.js（同期の模擬）/ smoke.py（オフライン起動）/ ui_audit.py（44px・横スクロール）/ fixture.js（サンプルデータ）
@@ -122,7 +130,7 @@ docs/                     … IMPLEMENTATION.md / HANDOFF_CoroK.md（このフ�
 ---
 
 # 以降は VocaAir v1.11.0 時点の記録（参考）
-上の対応表で名前を読み替えること（`app.js` → `js/legacy/app.js`、`sync*.js` → `js/sync/`、`vq_`/`va_` → `cr_`、`VaSync` → `CK.Sync` など）。
+上の対応表で名前を読み替えること（`app.js` → `js/app/`、`sync*.js` → `js/sync/`、`vq_`/`va_` → `cr_`、`VaSync` → `CK.Sync` など）。
 
 
 このドキュメントは、VocaAir（世界各地を旅するように学ぶ単語帳アプリ）のUI作業の引き継ぎメモです。次にこのプロジェクトを触る人（未来のhinya、または別のセッションのClaude）が、方針を再確認せずに続きから作業できることを目的としています。
@@ -187,14 +195,14 @@ VocaAirは、Excelから単語をインポートしてSRS（間隔反復）で�
 
 ```
 index.html            … 構造のみ
-styles.css            … 全スタイル（フォントは明朝体 Zen Old Mincho、太字は最大600）
+css/styles.css        … 全スタイル（フォントは明朝体 Zen Old Mincho、太字は最大600）
 app.js                … データ層・SRS・インポート・出題エンジン・目的地(current/next)管理
 sync-core.js          … 同期エンジン（Firebase に依存しない純粋なロジック。window.VaSyncCore）
 sync-firebase.js      … Firebase(Auth+Firestore) への接続（SDK は同期設定時だけ gstatic から動的に読み込む。window.VaSyncFirebase）
 sync.js               … 同期の画面（設定カード）・ログイン・状態表示・他端末の内容の取り込み後の再描画（window.VaSync）
 firestore.rules       … Firestore のセキュリティルール（Temper と同一。Firebase コンソールへ手動で貼る）
 SYNC_SETUP.md         … 同期の設定手順（Firebase の画面操作）
-scenery-data.js       … 景色の基準地点248件（名前・飾りコード・緯度経度）。自動生成物
+js/scenery/scenery-data.js … 景色の基準地点248件（名前・飾りコード・緯度経度）。自動生成物
 scenery.js            … 景色の取得/絞り込み/オフライン保存/表示（window.Scenery）
 sw.js                 … Service Worker（オフライン動作）
 manifest.webmanifest  … ホーム画面追加用。icons/ にアイコン
