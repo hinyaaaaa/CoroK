@@ -120,6 +120,16 @@ foreign = {h_: fs for h_, fs in hosts.items() if h_ not in ALLOWED_HOSTS and not
 check(not foreign, f'外部ホストは許可リスト内のみ（検出 {sorted(hosts)}）' + (f' 想定外: {foreign}' if foreign else ''))
 check(not re.search(r'google-analytics|googletagmanager|doubleclick|gtag\(|sentry|mixpanel|adsbygoogle', html + rd('js/app/store.js') + rd('js/app/quiz.js') + rd('js/ui/boot.js')), '広告・解析のコードが無い')
 
+# ---- 5b. CSP と Firebase の整合（v1.16.0 の設定画面エラーの再発防止） ---------------------------
+# v1.16.0 は CSP を足したが、Firebase の getAuth() は iPhone・Android で起動時に apis.google.com のスクリプトを読みにいき、CSP に止められた。
+# メール／パスワードだけなので、ポップアップ用の部品は付けない（initializeAuth）。script-src に無いホストを要る部品を、うっかり戻さないための検査。
+fb = rd('js/sync/sync-firebase.js')
+m = re.search(r'script-src([^;"]*)', html)
+script_src = m.group(1) if m else ''
+check(bool(m) and 'apis.google.com' not in script_src, 'CSP の script-src に apis.google.com を足していない（足すより、読み込む部品をやめる）')
+check('initializeAuth(' in fb and 'popupRedirectResolver' not in fb and 'browserPopupRedirectResolver' not in fb, 'Firebase Auth はポップアップ用の部品なしで初期化している（initializeAuth）')
+check(len(re.findall(r'\bgetAuth\(', fb)) == 1 and "auth/already-initialized" in fb, 'getAuth は「すでに初期化済み」のときの取り直しにだけ使っている')
+
 # ---- 6. ビルド工程なし・firestore.rules 不変 -----------------------------------
 build_files = [f for f in ('package.json', 'webpack.config.js', 'vite.config.js', 'rollup.config.js', 'tsconfig.json') if exists(f)]
 check(not build_files, 'ビルド工程のファイルが無い' + (f' 検出: {build_files}' if build_files else ''))

@@ -1,3 +1,18 @@
+# CoroK v1.16.2
+
+**設定画面・起動が、壊れた保存データで止まらないようにした。**
+
+## 原因（調べた結果）
+- v1.16.0（コミット 12f1714。メッセージは「v1.6.0 released」と誤記）で、CSP の追加・Temper の自動連携・学習量の自動化（load.js）・設定画面の作り直しが一度に入った
+- Firebase の getAuth() は iPhone・Android で起動時に apis.google.com を読みにいき、CSP に止められる（v1.16.1 で initializeAuth に変えて解消。実 SDK 11.0.2 で確認）
+- 保存データの形が壊れている（日ごとの集計に null、項目一覧に null・数値、風景の保存が配列でない等）と、v1.16.0・v1.16.1 とも例外で画面が止まる。v1.16.1 は設定画面だけを注記に閉じ込めていたが、起動時のエラー帯は残っていた
+
+## 修正
+- 保存データを読むときに、形の合わない要素を捨てる（store.js の loadDecks / loadWords / loadSettings / loadHist、scenery.js の風景の保存）
+- load.js は、日ごとの集計・今日の記録・回答の実績が壊れていても計算を続ける
+- Firebase の getAuth は「すでに初期化済み」のときの取り直しにだけ使う
+- 検査を追加: tests/test_settings.py（壊れた保存データ 18 通りで設定画面が開く）、tests/test_load.js（集計の破損）、tools/audit.py（CSP と Firebase Auth の整合）
+
 # CoroK v1.16.1
 
 **設定画面のエラー対策・アイコンの作り直し・表記の統一。**

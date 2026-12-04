@@ -50,11 +50,15 @@
   const ls = {
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+    /* 壊れた形で保存されていても（配列のはずが数値など）、風景の処理で例外を出さない（v1.16.2）。形が合わなければ空として扱う */
+    list(k) { const v = this.get(k, []); return Array.isArray(v) ? v : []; },
+    dict(k) { const v = this.get(k, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; },
+    pool() { return this.list(KEY_POOL).filter(x => x && typeof x === 'object' && typeof x.url === 'string'); },
   };
   const rand = n => Math.floor(Math.random() * n);
 
   function randomPlaceIdx(excludeIdx) {
-    const recent = new Set(ls.get(KEY_RECENT, []));
+    const recent = new Set(ls.list(KEY_RECENT));
     let i, guard = 0;
     const exAnchor = typeof excludeIdx === 'number' ? Math.floor(excludeIdx / CELLS_PER) : -1;   // 直前と同じ街の別の区画は避ける（「京都 → 京都」を防ぐ）
     do { i = rand(PLACE_COUNT); guard++; }
@@ -62,7 +66,7 @@
     return i;
   }
   function markVisited(idx) {
-    const r = ls.get(KEY_RECENT, []);
+    const r = ls.list(KEY_RECENT);
     r.push(idx);
     ls.set(KEY_RECENT, r.slice(-60));
   }
@@ -165,10 +169,10 @@
   /* ---------- 写真の決定 ---------- */
   // 地点 → 写真。区画に写真が無ければ同じ基準地点内の別区画へ。
   async function resolvePhoto(idx) {
-    const picks = ls.get(KEY_PICK, {});
+    const picks = ls.dict(KEY_PICK);
     if (picks[idx]) return picks[idx];
     if (!navigator.onLine) return null;
-    const blocked = new Set(ls.get(KEY_BLOCK, []));
+    const blocked = new Set(ls.list(KEY_BLOCK));
     const p0 = place(idx);
     const tries = [idx];
     tries.push(p0.anchor * CELLS_PER);                          // 中心
@@ -203,7 +207,7 @@
         if (!res.ok) return false;
         await c.put(photo.url, res);
       }
-      let pool = ls.get(KEY_POOL, []).filter(x => x.url !== photo.url);
+      let pool = ls.pool().filter(x => x.url !== photo.url);
       pool.push(photo);
       while (pool.length > MAX_POOL) {
         const old = pool.shift();
@@ -225,7 +229,7 @@
     return new Promise((ok, ng) => { const im = new Image(); im.onload = () => ok(src); im.onerror = ng; im.src = src; });
   }
   async function pickFromPool() {
-    const pool = ls.get(KEY_POOL, []);
+    const pool = ls.pool();
     const order = pool.map((_, i) => i).sort(() => Math.random() - 0.5);
     for (const i of order) {
       const b = await blobUrlFromCache(pool[i].url);
@@ -237,7 +241,7 @@
   // オフラインパック: 世界中から n 枚をまとめて保存
   async function prefetchPack(n, onProgress) {
     if (!navigator.onLine) return { saved: 0, error: 'offline' };
-    const have = ls.get(KEY_POOL, []).length;
+    const have = ls.pool().length;
     const want = Math.max(0, Math.min(MAX_POOL, n) - have);
     let saved = 0, done = 0, failures = 0;
     const used = new Set();
@@ -258,7 +262,7 @@
     try { await caches.delete(PHOTO_CACHE); } catch (e) {}
     ls.set(KEY_POOL, []);
   }
-  function offlineCount() { return ls.get(KEY_POOL, []).length; }
+  function offlineCount() { return ls.pool().length; }
 
   /* ---------- 表示 ---------- */
   const GRADIENTS = [
@@ -344,20 +348,20 @@
   }
   /** 手帳のサムネイル用。保存済みの写真だけを使う（通信しない）。無ければ null */
   async function thumb(idx) {
-    const photo = ls.get(KEY_PICK, {})[idx];
+    const photo = ls.dict(KEY_PICK)[idx];
     if (!photo) return null;
     return blobUrlFromCache(photo.url);
   }
 
   function blockCurrent() {
     if (!current || !current.photo) return;
-    const blocked = ls.get(KEY_BLOCK, []);
+    const blocked = ls.list(KEY_BLOCK);
     blocked.push(current.photo.id);
     ls.set(KEY_BLOCK, blocked.slice(-500));
-    const picks = ls.get(KEY_PICK, {});
+    const picks = ls.dict(KEY_PICK);
     delete picks[current.idx];
     ls.set(KEY_PICK, picks);
-    ls.set(KEY_POOL, ls.get(KEY_POOL, []).filter(x => x.id !== current.photo.id));
+    ls.set(KEY_POOL, ls.pool().filter(x => x.id !== current.photo.id));
     show(current.idx);
   }
 

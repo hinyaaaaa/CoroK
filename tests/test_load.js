@@ -84,5 +84,20 @@ ok(Sp.speakable('decision') && !Sp.speakable('決断する') && !Sp.speakable(''
 const voices = [{ name: 'Fred', lang: 'en-US', localService: true }, { name: 'Samantha (Enhanced)', lang: 'en-US', localService: true }, { name: 'Daniel', lang: 'en-GB', localService: true }, { name: 'Kyoko', lang: 'ja-JP', localService: true }];
 ok(Sp.pickVoice(voices, 'en-US').name === 'Samantha (Enhanced)' && Sp.pickVoice(voices, 'ja-JP').name === 'Kyoko' && Sp.pickVoice([], 'en-US') === null && Sp.pickVoice(voices, 'fr-FR') === null, '声は、同じ言語で品質の高いものを選ぶ');
 
+// 8. 壊れた記録が混ざっていても止まらない（v1.16.2。設定画面・ホームが開かなくなる原因になっていた）
+{
+  const good = hist(5, 60, 0.9);
+  const withNull = Object.assign({}, good, { [key(8)]: null });
+  const withStr = Object.assign({}, good, { [key(9)]: 'x', [key(10)]: 7, [key(11)]: [1] });
+  let threw = null, a, b;
+  try { a = L({ hist: withNull }); b = L({ hist: withStr }); } catch (e) { threw = e; }
+  ok(!threw, '日ごとの集計に null・文字列・数値・配列が混ざっても、例外を出さない', threw && String(threw));
+  ok(a && a.dailyCap === L({ hist: good }).dailyCap && b && b.dailyCap === L({ hist: good }).dailyCap, '壊れた日は無いものとして数える（ほかの日の計算は変わらない）', [a && a.dailyCap, b && b.dailyCap]);
+  threw = null;
+  try { [null, undefined, [], 'x', 5, true].forEach(h => L({ hist: h })); [null, 'x', 5, []].forEach(t => L({ today: t })); L({ stats: null }); } catch (e) { threw = e; }
+  ok(!threw, '集計・今日の記録・回答の実績そのものが壊れていても、例外を出さない', threw && String(threw));
+  ok(Object.keys(Load.recordDay([1, 2], null, NOW)).length === 0 && Object.keys(Load.recordDay(withNull, today0, NOW)).includes(key(0)), 'recordDay は壊れた入力でも日ごとの集計を返す');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

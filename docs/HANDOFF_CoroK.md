@@ -6,6 +6,10 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 リポジトリ: `hinyaaaaa/CoroK`
 
 
+## v1.16.2 で変わったこと
+- 保存データを読む関数（`loadDecks` `loadWords` `loadSettings` `loadHist`、`CK.Scenery` の `ls.list/dict/pool`）は、形の合わない要素を捨てて返す。新しい保存値を読むときも、同じ作りにする（`tests/test_settings.py` に壊れた形を足す）
+- Firebase Auth は `initializeAuth`（ポップアップ用の部品なし）。`getAuth` を足すと CSP が止める Google のスクリプトを読みにいく（`tools/audit.py` が検査）
+
 ## v1.16.0 で変わったこと（まずここ）
 - 設定で選べるものを無くした: 学習量（`js/core/load.js` が自動）、背景の暗さ（固定 0.45）、音（鳴らさない。コードも無い）、不正解のあとの動き（常に自動で進む）、風景の保存枚数（80固定）。古い値は `io.cleanSettings` が読み捨てる
 - テスト専用の差し込み `window.__CK_LOAD_OVERRIDE`（量・種類を固定する）。アプリ本体は設定しない。ブラウザ検査はこれで決まった量にしている

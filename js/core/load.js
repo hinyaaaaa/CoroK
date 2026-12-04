@@ -30,12 +30,15 @@
   const pad = n => (n < 10 ? '0' : '') + n;
   const dayKey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   const keyToTs = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+  /** 日ごとの集計として読める形（オブジェクト）だけを通す。壊れた値（null・配列・数値）が来ても、計算を止めない */
+  const asHist = h => (h && typeof h === 'object' && !Array.isArray(h) ? h : {});
+  const rec = (h, k) => (h[k] && typeof h[k] === 'object' ? h[k] : {});
   const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
   /** 日ごとの集計を更新する。hist: { 'yyyy-mm-dd': {studied,newLearned,reviewed,correct,seconds} }。古い日は捨てる */
   function recordDay(hist, today, now) {
-    const h = Object.assign({}, hist && typeof hist === 'object' ? hist : {});
-    if (today && today.date) {
+    const h = Object.assign({}, asHist(hist));
+    if (today && typeof today === 'object' && today.date) {
       h[today.date] = { studied: today.studied || 0, newLearned: today.newLearned || 0, reviewed: today.reviewed || 0, correct: today.correct || 0, seconds: Math.round(today.seconds || 0) };
     }
     const cutoff = (now || Date.now()) - C.HIST_DAYS * 86400000;
@@ -45,13 +48,15 @@
 
   /** 直近の学習日（今日を除く。学習した日だけ。新しい順に WINDOW 日以内） */
   function activeDays(hist, now) {
+    hist = asHist(hist);
     const t = dayKey(now), from = now - C.WINDOW * 86400000;
-    return Object.keys(hist || {}).filter(k => k !== t && keyToTs(k) >= from && (hist[k].studied || 0) > 0).sort().reverse();
+    return Object.keys(hist).filter(k => k !== t && keyToTs(k) >= from && (rec(hist, k).studied || 0) > 0).sort().reverse();
   }
 
   /** 直近の正答率（新しい日ほど重く。最近 3 学習日。回答が 20 問に満たなければ null）。今日の分も含める */
   function recentAccuracy(hist, today, now) {
-    const days = activeDays(hist, now).slice(0, 3).map(k => hist[k]);
+    hist = asHist(hist);
+    const days = activeDays(hist, now).slice(0, 3).map(k => rec(hist, k));
     if (today && (today.studied || 0) > 0) days.unshift(today);
     let w = 0, ok = 0, n = 0;
     days.slice(0, 3).forEach((d, i) => { const wt = [1, 0.7, 0.5][i]; w += wt * (d.studied || 0); ok += wt * (d.correct || 0); n += d.studied || 0; });
@@ -66,15 +71,17 @@
 
   /** 1日の上限（問題数）。その人が続けられている量を土台に、正答率に応じて少しずつ増減する */
   function dailyCap(hist, today, now) {
+    hist = asHist(hist);
+    today = today && typeof today === 'object' ? today : {};
     const days = activeDays(hist, now);
     const acc = recentAccuracy(hist, today, now);
     if (days.length < C.MIN_DAYS) return { cap: C.START_CAP, acc, base: C.START_CAP, days: days.length, adherence: null };
-    const base = median(days.slice(0, 7).map(k => hist[k].studied));
+    const base = median(days.slice(0, 7).map(k => rec(hist, k).studied || 0));
     // 正答率による伸び（目標 85%）: 余裕があれば増やし、外れたら減らす。1日の変化は +15% まで
     let g = 1;
     if (acc != null) g = acc >= 0.92 ? 1.15 : acc >= 0.88 ? 1.10 : acc >= C.TARGET_ACC - 0.05 ? 1.03 : acc >= 0.72 ? 0.92 : 0.80;
     // 続けられているか（直近 7 日のうち学習した日）。3 日以上あいたら、負担が重いサインとして控えめにする
-    const last7 = Object.keys(hist).filter(k => keyToTs(k) >= now - 7 * 86400000 && (hist[k].studied || 0) > 0).length + ((today && today.studied) && !hist[today.date] ? 1 : 0);
+    const last7 = Object.keys(hist).filter(k => keyToTs(k) >= now - 7 * 86400000 && (rec(hist, k).studied || 0) > 0).length + ((today && today.studied) && !hist[today.date] ? 1 : 0);
     const adherence = clamp(last7 / 7, 0, 1);
     if (adherence < 4 / 7) g *= 0.9;
     return { cap: Math.round(clamp(base * g, C.MIN_CAP, C.MAX_CAP)), acc, base, days: days.length, adherence };

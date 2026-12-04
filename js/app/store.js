@@ -72,13 +72,17 @@ function repairDuplicateWordIds(words) {
   }
   return fixed;
 }
-const loadDecks = () => LS.get('cr_decks') || [];
+/* 保存された値が壊れた形（配列でない・null や数値の要素が混ざる）でも、画面ごと止まらないように、読むときに整える（v1.16.2）。
+   整えるのは「オブジェクトでない要素を捨てる」だけで、中身は変えない。次に保存するとき、捨てたものは残らない */
+const isPlain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const plainList = v => Array.isArray(v) ? v.filter(isPlain) : [];
+const loadDecks = () => plainList(LS.get('cr_decks'));
 /* v1.9.0: 保存のたびに同期エンジンへ知らせる（同期を設定していなければ何もしない。他の端末へは少し遅らせてまとめて送られる） */
 const syncPing = () => { try { if (window.CK.Sync) window.CK.Sync.notifyLocalChange(); } catch (e) { /* 同期の不具合で保存を止めない */ } };
 const saveDecks = d => { LS.set('cr_decks', d); syncPing(); };
-const loadWords = () => LS.get('cr_words') || [];
+const loadWords = () => plainList(LS.get('cr_words'));
 const saveWords = w => { LS.set('cr_words', w); syncPing(); };
-const loadSettings = () => LS.get('cr_settings') || {};
+const loadSettings = () => { const o = LS.get('cr_settings'); return isPlain(o) ? o : {}; };
 const saveSettings = s => { LS.set('cr_settings', s); syncPing(); };
 const APP_VERSION = CK.VERSION;
 const normalizeKey = s => String(s || '').trim().normalize('NFKC').toLowerCase();
@@ -115,7 +119,12 @@ function questionLoad(q) {
 }
 /* 学習量（v1.16.0）: ユーザーは選ばない。記録（日ごとの集計・正答率・回答の速さ・たまった復習）から js/core/load.js が毎日決める */
 const LS_HIST = 'cr_hist';
-const loadHist = () => LS.get(LS_HIST) || {};
+/** 日ごとの集計。日付の形のキーで、値がオブジェクトのものだけを返す（壊れた日が1つ混ざっても、学習量の計算を止めない） */
+const loadHist = () => {
+  const h = LS.get(LS_HIST), o = {};
+  if (isPlain(h)) for (const k of Object.keys(h)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isPlain(h[k])) o[k] = h[k];
+  return o;
+};
 /** 期限が来ている復習の数（dueNow）と、24時間以内に来る数（dueSoon）。保留・不正な項目は数えない */
 function dueCounts(deckId, now) {
   let dueNow = 0, dueSoon = 0;

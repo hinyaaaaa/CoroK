@@ -38,7 +38,8 @@
     try {
       auth = authMod.initializeAuth(appSingleton, { persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence, authMod.browserSessionPersistence] });
     } catch (e) {
-      auth = authMod.getAuth(appSingleton);   // すでに初期化済みの場合
+      // すでに初期化済みなら、その Auth を取り直すだけ（部品は足されない）。それ以外の失敗で getAuth に頼ると、CSP が止める Google のスクリプトを読みにいくので、失敗として扱う
+      if (e && e.code === 'auth/already-initialized') auth = authMod.getAuth(appSingleton); else throw e;
     }
     if (!dbSingleton) {
       try {
