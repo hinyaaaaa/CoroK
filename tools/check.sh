@@ -22,6 +22,7 @@ step "通し検査 コロケ・FSRS・1日の量 (tests/test_e2e.py)" python3 te
 step "通し検査 種類の切り替え・用語・自動判断 (tests/test_kinds.py)" python3 tests/test_kinds.py
 step "通し検査 読み上げ・Temper の自動連携 (tests/test_speech_link.py)" python3 tests/test_speech_link.py
 step "通し検査 設定画面・起動が壊れた保存データで止まらない (tests/test_settings.py)" python3 tests/test_settings.py
+step "読み込めないファイルがあっても自動で直る (tests/test_heal.py)" python3 tests/test_heal.py
 step "画面基準検査 (tests/ui_audit.py)" python3 tests/ui_audit.py
 echo; [ "$fail" = 0 ] && echo "すべて通りました" || echo "失敗があります"
 exit "$fail"

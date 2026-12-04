@@ -9,19 +9,24 @@
    2) 画面の表示でエラーが起きたら、原因を画面の上に出す（何が起きたか分かるように）
    ============================================================ */
 const BUILD_ID = CK.VERSION;
+/* 古い保存分（Service Worker とキャッシュ）を消して読み込み直す。同じ理由では60秒に1回まで（無限に繰り返さない）。始めたら true */
+function healOnce(flag) {
+  let last = 0;
+  try { last = +sessionStorage.getItem(flag) || 0; } catch (e) { return false; }
+  if (Date.now() - last < 60000) return false;
+  try { sessionStorage.setItem(flag, String(Date.now())); } catch (e) { return false; }
+  (async () => {
+    try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch (e) { /* 続行 */ }
+    try { for (const k of await caches.keys()) if (k.indexOf('corok-') === 0 && k.indexOf('corok-photos') !== 0) await caches.delete(k); } catch (e) { /* 続行 */ }
+    location.reload();
+  })();
+  return true;
+}
 (function startupGuard() {
   const meta = document.querySelector('meta[name="corok-build"]');
   const htmlBuild = meta ? meta.content : '';
   if (htmlBuild !== BUILD_ID) {
-    let tried = false;
-    try { tried = sessionStorage.getItem('cr_heal') === '1'; sessionStorage.setItem('cr_heal', '1'); } catch (e) { tried = true; }
-    if (!tried) {
-      (async () => {
-        try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } catch (e) { /* 続行 */ }
-        try { for (const k of await caches.keys()) if (k.indexOf('corok-') === 0 && k.indexOf('corok-photos') !== 0) await caches.delete(k); } catch (e) { /* 続行 */ }
-        location.reload();
-      })();
-    }
+    healOnce('cr_heal');
   } else { try { sessionStorage.removeItem('cr_heal'); } catch (e) { /* 続行 */ } }
   window.addEventListener('error', (ev) => {
     if (!ev || !ev.message || (ev.target && ev.target !== window)) return;          // 画像などの読み込み失敗は対象外
@@ -32,6 +37,8 @@ const BUILD_ID = CK.VERSION;
     box.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top));z-index:300;padding:12px 16px;border-radius:14px;background:#4a1620;color:#fff;font:13px/1.6 sans-serif;border:1px solid #ff9a9a';
     const where = (ev.filename || '').split('/').pop() + ':' + (ev.lineno || '?');
     box.textContent = '画面の表示でエラーが起きました。ページを更新してください。直らない場合は、この文を知らせてください：' + ev.message + '（' + where + '）';
+    // v1.16.3: 「○○ is not defined」は、読み込めなかった（欠けた）ファイルがあるときの症状。古い保存分を消して、1回だけ自動で読み込み直す
+    if (/is not defined/.test(ev.message) && healOnce('cr_heal_ref')) { box.textContent = '一部のファイルが読み込めていませんでした。自動で読み込み直します…（' + ev.message + '）'; }
     document.body.appendChild(box);
   });
 })();

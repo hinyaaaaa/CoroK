@@ -6,6 +6,11 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 リポジトリ: `hinyaaaaa/CoroK`
 
 
+## v1.16.3 で変わったこと
+- Service Worker（`sw.js`）: 必要なファイルが1つでも保存できなければ、その版は有効にしない（`OPTIONAL` の xlsx・アイコンだけ例外）。版つき（`?v=`）のファイルは保存済みを先に返す。新しいファイルを足すときは、`index.html` と `SHELL` の両方に書く（audit が検査）
+- `store.js` の `healOnce(flag)`: 古い保存分を消して読み込み直す。60秒に1回まで。「○○ is not defined」でも動く。`tests/test_heal.py` が検査
+- 「X is not defined」の報告が来たら、まず `node` で index.html の順に全ファイルを読み込んで定義を確かめる（コード側の欠落か、端末側で読み込めていないかを分けられる）
+
 ## v1.16.2 で変わったこと
 - 保存データを読む関数（`loadDecks` `loadWords` `loadSettings` `loadHist`、`CK.Scenery` の `ls.list/dict/pool`）は、形の合わない要素を捨てて返す。新しい保存値を読むときも、同じ作りにする（`tests/test_settings.py` に壊れた形を足す）
 - Firebase Auth は `initializeAuth`（ポップアップ用の部品なし）。`getAuth` を足すと CSP が止める Google のスクリプトを読みにいく（`tools/audit.py` が検査）

@@ -2,7 +2,7 @@
   "name": "CoroK",
   "short_name": "CoroK",
   "description": "世界各地を旅するように、単語とコロケーションを覚える",
-  "corok_version": "1.16.2",
+  "corok_version": "1.16.3",
   "lang": "ja",
   "start_url": "./index.html",
   "scope": "./",
