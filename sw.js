@@ -1,9 +1,9 @@
 /* CoroK Service Worker — オフライン動作
    同じ origin（github.io）で VocaAir / Temper も動くので、キャッシュの掃除は 'corok-' で始まるものに限る */
-const VERSION = 'corok-shell-v1.16.3';
+const VERSION = 'corok-shell-v1.16.4';
 const KEEP = [VERSION, 'corok-photos-v1', 'corok-runtime-v1'];
 const RUNTIME = 'corok-runtime-v1';
-const V = '?v=1.16.3'; // index.html が指すファイル名と必ず同じにする（新旧のファイルが混ざらないように）
+const V = '?v=1.16.4'; // index.html が指すファイル名と必ず同じにする（新旧のファイルが混ざらないように）
 const SHELL = [
   './', 'index.html', 'css/styles.css' + V, 'js/core/version.js' + V, 'js/core/io.js' + V, 'js/core/snapshot.js' + V,   'vendor/ts-fsrs.umd.js' + V, 'js/core/colloc.js' + V, 'js/core/learn.js' + V, 'js/core/term.js' + V, 'js/core/srs.js' + V, 'js/core/budget.js' + V, 'js/core/load.js' + V, 'js/core/daily.js' + V, 'js/scenery/scenery-data.js' + V,
   'js/scenery/scenery.js' + V, 'js/ui/kit.js' + V, 'js/ui/speech.js' + V, 'js/app/store.js' + V, 'js/app/quiz.js' + V, 'js/app/journey.js' + V, 'js/ui/home.js' + V, 'js/ui/session.js' + V, 'js/ui/arrival.js' + V,
@@ -20,7 +20,7 @@ self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSION);
     const req = u => new Request(u, { cache: 'reload' });
-    // v1.16.3: 以前は失敗を無視して有効にしていたため、通信が不安定なときに一部のファイル（例: settings.js）が欠けたまま
+    // v1.16.4: 以前は失敗を無視して有効にしていたため、通信が不安定なときに一部のファイル（例: settings.js）が欠けたまま
     // 動き続け、「initSettings is not defined」になっていた。必要なものが全部そろわなければ失敗にして、次の機会にやり直す
     await Promise.all(SHELL.filter(u => !OPTIONAL.includes(u)).map(u => c.add(req(u))));
     await Promise.allSettled(OPTIONAL.map(u => c.add(req(u))));

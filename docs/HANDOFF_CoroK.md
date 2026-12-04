@@ -6,6 +6,9 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 リポジトリ: `hinyaaaaa/CoroK`
 
 
+## v1.16.4 で変わったこと
+- index.html の余分な `</div>` を削除（設定画面が `.app` の外に出て見えなかった）。画面を足すときは `tests/test_layout.py` の一覧に加える。「active が付いた」だけでは表示の確認にならない
+
 ## v1.16.3 で変わったこと
 - Service Worker（`sw.js`）: 必要なファイルが1つでも保存できなければ、その版は有効にしない（`OPTIONAL` の xlsx・アイコンだけ例外）。版つき（`?v=`）のファイルは保存済みを先に返す。新しいファイルを足すときは、`index.html` と `SHELL` の両方に書く（audit が検査）
 - `store.js` の `healOnce(flag)`: 古い保存分を消して読み込み直す。60秒に1回まで。「○○ is not defined」でも動く。`tests/test_heal.py` が検査
