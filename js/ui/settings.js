@@ -1,6 +1,6 @@
 /* CoroK — 設定の画面（js/ui/settings.js）
    v1.16.0: 設定で選べるものを大きく減らした。学習量・背景の暗さ・音・次へ進む方法・風景の保存枚数は、すべて自動（選択肢なし）。
-   ここに残るのは、情報の表示（学習量・風景）、同期、バックアップ、保留中の項目の管理。 */
+   v1.17.0: 学習量の表示と、項目を増やす入口を外した（取り込みは「単語帳」タブの各単語帳から）。ここに残るのは、保留中の項目・風景・同期・バックアップ。 */
 
 function initSettings() {
   // 部品ごとに守る。どれかが失敗しても、ほかは表示し、失敗は画面の下に短く出す（空白や固まりにしない）
@@ -9,19 +9,9 @@ function initSettings() {
   step('version', () => { const ver = document.getElementById('app-version'); if (ver) ver.textContent = CK.APP + ' v' + APP_VERSION; });
   step('sync', () => { if (window.CK.Sync) window.CK.Sync.renderCard(); });
   step('scenery', refreshSceneryInfo);
-  step('learn', renderLearnAuto);
   step('held', renderHeldList);
-  step('snapshot', () => { const p = refreshSnapshotInfo(); if (p && p.catch) p.catch(() => {}); });
   const note = document.getElementById('settings-note');
   if (note) { note.hidden = !failed.length; note.textContent = failed.length ? '一部を表示できませんでした（' + failed.join('・') + '）。アプリを開き直すと直ることがあります。' : ''; }
-}
-
-/* 学習量は自動で決まる（js/core/load.js）。ここは「いまこうなっている」を見せるだけで、変える部品は置かない */
-function renderLearnAuto() {
-  const el = document.getElementById('learn-settings'); if (!el) return;
-  const L = learnLimits();
-  const row = (l, v) => `<div class="row"><span class="row-l">${l}</span><span class="row-v">${v}</span></div>`;
-  el.innerHTML = row('1日の目安', `${L.dailyCap.toLocaleString()}問`) + row('1回の旅程', `${L.sessionSize}問`) + row('今日の新しい項目', `${Math.max(0, L.newCardsPerDay - (loadToday().newLearned || 0))}件まで`);
 }
 
 function renderHeldList() {

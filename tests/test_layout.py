@@ -37,7 +37,7 @@ with sync_playwright() as pw:
     pg.goto(BASE + '/index.html'); pg.wait_for_timeout(800)
     out = pg.evaluate("[...document.querySelectorAll('.screen')].filter(s=>!s.closest('.app')).map(s=>s.id)")
     ok(not out, 'すべての画面が .app の中にある', out)
-    for sid in ['home', 'journal', 'data', 'settings']:   # words は単語帳の選択が要るので対象外
+    for sid in ['home', 'journal', 'decks', 'settings']:   # words は単語帳の選択が要るので対象外
         pg.evaluate(f"showScreen('{sid}')"); pg.wait_for_timeout(500)
         r = pg.evaluate(f"""(()=>{{const s=document.getElementById('screen-{sid}');const h=[...s.querySelectorAll('h1,h2,h3,button,p,div')].find(x=>{{const q=x.getBoundingClientRect();return q.width>8&&q.height>8&&q.top>=0&&q.top<800}});if(!h)return {{noh:1}};
           const b=h.getBoundingClientRect();const e=document.elementFromPoint(b.left+Math.min(b.width/2,40),b.top+b.height/2);

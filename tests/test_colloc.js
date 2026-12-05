@@ -81,5 +81,10 @@ q = C.build(held[0], 'pick', { pool: held, format: 'choice' });
 ok(q.format === 'input', '保留の項目は誤答に使わない');
 // 不正な項目
 ok(C.build(mk(30, 'no blank'), 'recall', {}) === null, '空欄の無い項目は問題にならない');
+// [ ] でも隠す部分を書ける（v1.17.0）
+{ const p = C.parse('I [am fed up] with you');
+  ok(p.ok && p.full === 'I am fed up with you' && p.blanks[0].alts[0] === 'am fed up', '[ ] で囲んだ部分を隠す語句として読む');
+  ok(C.normalizePhrase('I [am fed up] with you') === 'I {{am fed up}} with you' && C.normalizePhrase('{{make}} a [x]') === '{{make}} a [x]', '[ ] は {{ }} に直す（{{ }} があるフレーズには触れない）');
+  ok(!C.parse('no [ ] here').ok, '中身の無い [ ] は空欄にならない'); }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

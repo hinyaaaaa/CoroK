@@ -12,6 +12,8 @@ const fmtMD = ts => { const d = new Date(ts); return (d.getMonth() + 1) + '/' + 
 const fmtHM = ts => { const d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 /** 英字の語句か（英語は Newsreader、日本語は明朝で組むための判定） */
 const isLatin = s => { s = String(s == null ? '' : s).trim(); return !!s && /[A-Za-z]/.test(s) && /^[\x20-\x7E\u00C0-\u024F\u2018\u2019\u201C\u201D\u2013\u2014\u2026]+$/.test(s); };
+/** 訳の [ ] で囲んだ部分を、印（mark）にして見せる。コロケーションの訳で、フレーズの隠す部分と対応する */
+const markBrackets = s => esc(s).replace(/\[([^\[\]]+)\]/g, '<mark class="wr-blank">$1</mark>');
 const langClass = s => (isLatin(s) ? 'lat' : 'ja');
 
 /* ---------- 線画アイコン（絵文字は使わない） ---------- */
@@ -47,9 +49,9 @@ Object.keys(_ICON_PATHS).forEach(k => {
 /** index.html に空の入れ物（id）で置いたアイコンを、起動時にまとめて入れる */
 function mountStaticIcons() {
   const map = {
-    'q-back-ic': ['close', 22, 2], 'w-back-ic': ['chevL', 16], 'w-add-ic': ['plus', 16, 2.4], 'dz-ic': ['upload', 36, 1.6],
-    'ni-home': ['route', 24], 'ni-journal': ['journal', 24], 'ni-data': ['swap', 24], 'ni-settings': ['gear', 24],
-    'sheet-decks-x': ['close', 20], 'sheet-board-x': ['close', 20], 'modal-word-x': ['close', 20], 'set-data-go': ['chev', 18],
+    'q-back-ic': ['close', 22, 2], 'w-back-ic': ['chevL', 16], 'w-add-ic': ['plus', 16, 2.4], 'sheet-table-x': ['close', 20],
+    'ni-home': ['route', 24], 'ni-journal': ['journal', 24], 'ni-decks': ['stack', 24], 'ni-settings': ['gear', 24],
+    'sheet-decks-x': ['close', 20], 'sheet-board-x': ['close', 20], 'modal-word-x': ['close', 20],
   };
   Object.keys(map).forEach(id => { const el = document.getElementById(id); const [k, n, sw] = map[id]; if (el) el.innerHTML = ICON[k](n, sw); });
 }
@@ -135,8 +137,8 @@ function confirm(msg, sub, onOk, icon = 'trash', okLabel) {
 }
 
 /* ---------- 画面の切り替え ---------- */
-const NAV = { home: 'nav-home', quiz: 'nav-home', result: 'nav-home', words: 'nav-home', journal: 'nav-journal', data: 'nav-data', settings: 'nav-settings' };
-const DEPTH = { home: 0, journal: 0, data: 0, settings: 0, words: 1, quiz: 1, result: 2 };
+const NAV = { home: 'nav-home', quiz: 'nav-home', result: 'nav-home', words: 'nav-decks', decks: 'nav-decks', journal: 'nav-journal', settings: 'nav-settings' };
+const DEPTH = { home: 0, journal: 0, decks: 0, settings: 0, words: 1, quiz: 1, result: 2 };
 /** タブの点を、いまの画面の位置へ滑らせる */
 function moveTabDot() {
   const dot = document.getElementById('tab-dot'), bar = dot && dot.parentElement, cur = document.querySelector('.nav-item.active');
@@ -160,7 +162,7 @@ function showScreen(id) {
   moveTabDot();
   document.body.classList.toggle('focus', id === 'quiz' || id === 'result');
   if (id === 'home') { renderHome(); const h = document.getElementById('home-hero'); h.classList.remove('enter'); void h.offsetWidth; h.classList.add('enter'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove('enter'), 2000); }
-  if (id === 'data') initDataScreen();
+  if (id === 'decks') renderDeckIndex();
   if (id === 'settings') initSettings();
   if (id === 'words') renderWords();
   if (id === 'journal') renderJournal();

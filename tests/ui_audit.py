@@ -37,8 +37,8 @@ with sync_playwright() as p:
         did = data['decks'][1]['id']
         steps = [('home', "showScreen('home')"), ('decks', "openDeckSheet()"), ('decks-x', "closeModal('sheet-decks')"),
                  ('board', f"openBoarding({did})"), ('board-x', "closeModal('sheet-board')"),
-                 ('words', f"openWords({did})"), ('editor', "openWordModal()"), ('editor-c', "setEditKind('colloc')"), ('editor-x', "closeModal('modal-word')"),
-                 ('data', "showScreen('data')"), ('journal', "showScreen('journal')"), ('settings', "showScreen('settings')"),
+                 ('words', f"openWords({did})"), ('table-sheet', "openModal('sheet-table')"), ('table-sheet-x', "closeModal('sheet-table')"), ('editor', "openWordModal()"), ('editor-c', "setEditKind('colloc')"), ('editor-x', "closeModal('modal-word')"),
+                 ('deck-index', "showScreen('decks')"), ('journal', "showScreen('journal')"), ('settings', "showScreen('settings')"),
                  ('io-modal', "(()=>{document.getElementById('import-summary').innerHTML='<p>x</p>';document.getElementById('import-add-btn').style.display='';document.getElementById('import-replace-btn').style.display='';openModal('modal-import');})()"),
                  ('io-close', "closeModal('modal-import')"), ('new-deck', "openNewDeckModal()"), ('new-deck-x', "closeModal('modal-new-deck')"),
                  ('confirm', "confirm('x?','y',()=>{})"), ('confirm-x', "closeModal('modal-confirm')"),

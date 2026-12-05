@@ -154,25 +154,12 @@ async function restoreSnapshot() {
 }
 
 
-/** 取り込みの画面を開いたときの準備 */
-function initDataScreen() {
-  clearImport();
-  populateImportDeckSelect();
-}
-
 /* ============================================================
    IMPORT
    ============================================================ */
 let importSheets = [];   // [{ name, rows }]（CSV は 1 枚、Excel は シートごと）
 let importSheetIndex = 0;
 let importData = [], importKind = "word";
-const dropZone = document.getElementById('drop-zone');
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault(); dropZone.classList.remove('drag-over');
-  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
-});
 
 /* Excel を読む部品（約 0.9MB）は、Excel のファイルを選んだときだけ読み込む（起動を軽く、攻撃面を小さく） */
 let _xlsxLoading = null;
@@ -195,6 +182,8 @@ function readExcel(XLSX, buf) {
   if (Object.getOwnPropertyNames(Object.prototype).sort().join('|') !== before) throw new Error('unsafe');
   return wb.SheetNames.map(name => ({ name, rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' }) }));
 }
+/** 単語帳の画面の「CSVから追加」。ファイルを選ぶと、プレビューのシートが開く */
+function pickTableFile() { if (wordsDeckId == null) return; document.getElementById('file-input').click(); }
 function handleFile(file) {
   if (!file) return;
   if (file.size > MAX_TABLE_BYTES) { toast('ファイルが大きすぎます（8MBまで）'); document.getElementById('file-input').value = ''; return; }
@@ -203,8 +192,7 @@ function handleFile(file) {
     importSheets = sheets; importSheetIndex = 0;
     populateImportSheetSelect();
     renderImportSheet(importSheetIndex);
-    document.getElementById('import-preview').style.display = 'block';
-    dropZone.style.display = 'none';
+    openModal('sheet-table');
   };
   const fail = () => { toast('表を読み込めませんでした'); document.getElementById('file-input').value = ''; };
   const reader = new FileReader();
@@ -261,40 +249,41 @@ function renderImportSheet(index) {
   if (hidden) html.push(`<tr class="more"><th scope="row">…</th><td colspan="7">ほか ${hidden} 行（画面には先頭 ${IMPORT_SHOW_MAX} 行まで表示。取り込みは全行が対象です）</td></tr>`);
   tbody.innerHTML = html.join('');
   const valid = parsed.rows.filter(r => r.ok).length, invalid = parsed.rows.length - valid;
-  const unit = parsed.kind === 'colloc' ? 'コロケーション' : parsed.kind === 'term' ? '用語' : '語';
   const firstBad = parsed.rows.find(r => !r.ok);
-  document.getElementById('preview-count').textContent = `${parsed.kind === 'colloc' ? 'コロケーション' : parsed.kind === 'term' ? '用語' : '単語'}の表：${valid} ${unit}を取り込めます` + (invalid ? `／${invalid} 行は取り込めません（${firstBad.reason}）` : '');
-}
-
-function populateImportDeckSelect() {
-  const sel = document.getElementById('import-deck-select');
-  const decks = loadDecks();
-  sel.innerHTML = decks.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
-  if (!decks.length) sel.innerHTML = '<option value="">（先に単語帳を作成してください）</option>';
+  const nWords = valid ? parsed.rows.filter(r => r.ok && (parsed.kind !== 'pair' || r.item.kind === 'pair')).length : 0;
+  const nPhr = parsed.kind === 'pair' ? parsed.rows.filter(r => r.ok && r.item.phrase).length : 0;
+  const summary = parsed.kind === 'pair' ? `単語 ${nWords}・コロケーション ${nPhr}` : parsed.kind === 'colloc' ? `コロケーション ${valid}` : parsed.kind === 'term' ? `用語 ${valid}` : `単語 ${valid}`;
+  document.getElementById('preview-count').textContent = `${summary} を追加できます` + (invalid ? `／${invalid} 行は追加できません（${firstBad.reason}）` : '');
 }
 
 function importWords() {
-  const deckId = parseInt(document.getElementById('import-deck-select').value);
-  if (!deckId) { toast('単語帳を選択してください'); return; }
+  const deckId = wordsDeckId;
+  if (deckId == null) { toast('単語帳を開いてから追加してください'); return; }
   const valid = importData.filter(r => r.ok);
-  if (!valid.length) { toast('インポートできる項目がありません'); return; }
+  if (!valid.length) { toast('追加できる項目がありません'); return; }
   const words = loadWords();
-  valid.forEach(r => words.push(makeItem(deckId, r.item.kind, r.item)));
+  let nWord = 0, nColl = 0, nOther = 0;
+  valid.forEach(r => {
+    const it = r.item;
+    if (it.kind === 'pair') {
+      words.push(makeItem(deckId, 'word', { word: it.word, trans: it.trans, memo: it.memo })); nWord++;
+      if (it.phrase) { words.push(makeItem(deckId, 'colloc', { phrase: it.phrase, trans: it.ptrans, head: it.word })); nColl++; }
+    } else { words.push(makeItem(deckId, it.kind, it)); nOther++; }
+  });
   saveWords(words);
-  toast(`${valid.length} ${importKind === 'colloc' ? 'コロケーション' : importKind === 'term' ? '用語' : '語'}をインポートしました`);
+  toast(importKind === 'pair' ? `単語 ${nWord}・コロケーション ${nColl} を追加しました` : `${valid.length} 件を追加しました`);
   clearImport();
   renderAll();
+  if (document.getElementById('screen-words').classList.contains('active')) renderWords();
 }
 
 function clearImport() {
   importData = [];
   importSheets = [];
   importSheetIndex = 0;
-  document.getElementById('import-preview').style.display = 'none';
-  document.getElementById('drop-zone').style.display = 'block';
+  closeModal('sheet-table');
   document.getElementById('file-input').value = '';
   document.getElementById('preview-body').innerHTML = '';
   const tabs = document.getElementById('import-sheet-tabs');
   if (tabs) tabs.innerHTML = '';
 }
-

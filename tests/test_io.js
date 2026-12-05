@@ -101,6 +101,15 @@ ok(back.kind === 'colloc' && back.skippedHeader && back.rows.length === 2 && bac
 ok(back.rows[1].item.memo === 'メモ,カンマ"引用"\n改行' && back.rows[0].item.example === 'We must make a decision.' && back.rows[0].item.head === 'decision', 'カンマ・引用符・改行・例文・見出し語が往復で一致');
 const w2 = IO.parseTable(IO.parseCsv(TW.toCsv([['No', '単語', '意味', 'メモ'], ['1', '007', '＝ゼロゼロセブン', ''], ['2', '1/2', '二分の一', ' 前後の空白 '], ['3', 'ｱｲｳ', '全角', '']])));
 ok(w2.kind === 'word' && w2.rows[0].item.word === '007' && w2.rows[1].item.word === '1/2' && w2.rows[2].item.word === 'ｱｲｳ', '先頭ゼロ・分数・半角カナを変えない（文字列のまま）');
+// 単語＋コロケーションを1行で書く表（v1.17.0）
+const pr = IO.parseTable([['No', '単語', '意味', 'フレーズ', 'フレーズの意味'], ['1', 'feed', '食べ物を与える', 'I [am fed up] with you', '私はあなたに[うんざりしている]。'], ['2', 'eat', '食べる', '', ''], ['3', 'x', 'y', 'no bracket', 'z']]);
+ok(pr.kind === 'pair' && pr.skippedHeader && pr.rows.length === 3, '単語＋フレーズの表を読む（見出しあり）');
+ok(pr.rows[0].ok && pr.rows[0].item.phrase === 'I {{am fed up}} with you' && pr.rows[0].item.ptrans === '私はあなたに[うんざりしている]。' && pr.rows[0].item.word === 'feed', '[ ] は {{ }} に直して持ち、訳の [ ] はそのまま');
+ok(pr.rows[1].ok && !pr.rows[1].item.phrase, 'フレーズが空の行は、単語だけとして読む');
+ok(!pr.rows[2].ok && pr.rows[2].reason.includes('[ ]'), 'フレーズに [ ] が無い行は理由つきで断る');
+const pn = IO.parseTable([['feed', '食べ物を与える', 'I [am fed up] with you', '私は[うんざり]している']]);
+ok(pn.kind === 'pair' && pn.rows[0].ok && pn.rows[0].item.word === 'feed', 'A列のNoが無い表も読む');
+ok(IO.parseTable([['1', 'believe', 'を信じる', 'メモ']]).kind === 'word', '[ ] の無い従来の単語の表は、これまでどおり単語として読む');
 const bad = IO.parseTable([['No', 'フレーズ', '意味'], ['1', '{{}} の無いフレーズ', 'x'], ['2', 'a {{b}} c', '']]);
 ok(bad.rows.length === 2 && !bad.rows[0].ok && !bad.rows[1].ok && bad.rows[0].reason.includes('{{ }}'), 'コロケーションの不備を行ごとに理由つきで知らせる');
 ok(IO.parseTable([['1', 'make a {{decision}}', '決断する'], ['2', 'take {{place}}', '起こる']]).kind === 'colloc', '見出し行が無くても {{ }} が多ければコロケーションと判定');

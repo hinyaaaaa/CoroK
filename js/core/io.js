@@ -287,11 +287,43 @@
     if (any || cell !== '' || row.length) { row.push(cell); rows.push(row); }
     return rows;
   }
-  const hasBlank = t => /\{\{[^{}]+\}\}/.test(t);
+  const hasBlank = t => /\{\{[^{}]+\}\}/.test(t) || /[\[［][^\[\]［］]+[\]］]/.test(t);
+  const hasBracket = t => /[\[［][^\[\]［］]+[\]］]/.test(t);
+  /** `[ ]` の隠す部分を、保存用の `{{ }}` に直す（`{{ }}` がすでにあれば、そのまま） */
+  const toPhrase = s => { const t = String(s == null ? '' : s); return t.indexOf('{{') !== -1 ? t : t.replace(/[\[［]([^\[\]［］]+)[\]］]/g, '{{$1}}'); };
+  /** 単語＋コロケーションを1行に書く表（B=単語 C=意味 D=フレーズ E=フレーズの意味）。A列のNoは、なくても読む。
+      D列（Noなしなら C 列より1つ先）に `[ ]` を含む行が半分より多ければ、その列の並びで読む。見つからなければ -1 */
+  function pairOffset(rows) {
+    const body = rows.filter(r => r && r.some(c => str(c).trim() !== ''));
+    if (!body.length) return -1;
+    const first = body[0];
+    const head = (o) => str(first[o]).trim() === '単語' && ['フレーズ', 'コロケーション', '例文'].includes(str(first[o + 2]).trim());
+    for (const o of [1, 0]) if (head(o)) return o;
+    for (const o of [1, 0]) {
+      const n = body.filter(r => (o === 0 || /^(\d*|no)$/i.test(str(r[0]).trim())) && str(r[o]).trim() && str(r[o + 1]).trim() && hasBracket(str(r[o + 2]))).length;
+      if (n * 2 > body.length) return o;
+    }
+    return -1;
+  }
   /** 表の行 → 項目の候補。kind は見出し行（B列が「フレーズ」「用語」）か、B列に {{ }} が多いかで判定する */
   function parseTable(rows) {
     const cell = (r, i) => str(r[i]).trim();
     const first = rows.find(r => r && r.some(c => str(c).trim() !== '')) || [];
+    const po = pairOffset(rows);
+    if (po >= 0) {
+      const out = []; let skippedHeader = false;
+      rows.forEach((r, i) => {
+        if (!r || !r.some(c => str(c).trim() !== '')) return;
+        if (r === first && cell(r, po) === '単語' && ['フレーズ', 'コロケーション', '例文'].includes(cell(r, po + 2))) { skippedHeader = true; return; }
+        const rowNo = i + 1, word = cell(r, po), trans = cell(r, po + 1), phrase = cell(r, po + 2), ptrans = cell(r, po + 3), memo = cell(r, po + 4);
+        let reason = '';
+        if (!word || !trans) reason = '単語と意味の両方が必要です';
+        else if (phrase && !hasBracket(phrase) && phrase.indexOf('{{') === -1) reason = 'フレーズの隠す部分を [ ] で囲んでください';
+        else if (phrase && !ptrans) reason = 'フレーズの意味が必要です';
+        out.push({ rowNo, ok: !reason, reason, item: { kind: 'pair', word, trans, phrase: phrase ? toPhrase(phrase) : '', ptrans, memo } });
+      });
+      return { kind: 'pair', skippedHeader, rows: out };
+    }
     const headerColloc = cell(first, 1) === 'フレーズ';
     const headerTerm = cell(first, 1) === '用語' && ['説明', '意味', '定義'].includes(cell(first, 2));
     const headerWord = cell(first, 1) === '単語' && cell(first, 2) === '意味';
@@ -307,10 +339,10 @@
         const reason = (!term || !trans) ? '用語と説明の両方が必要です' : '';
         out.push({ rowNo, ok: !reason, reason, item: { kind: 'term', term, trans, memo: cell(r, 3) } });
       } else if (kind === 'colloc') {
-        const phrase = cell(r, 1), trans = cell(r, 2);
+        const phrase = toPhrase(cell(r, 1)), trans = cell(r, 2);
         let reason = '';
         if (!phrase || !trans) reason = 'フレーズと意味の両方が必要です';
-        else if (!hasBlank(phrase)) reason = '隠す部分を {{ }} で囲んでください';
+        else if (!hasBlank(phrase)) reason = '隠す部分を [ ]（または {{ }}）で囲んでください';
         out.push({ rowNo, ok: !reason, reason, item: { kind: 'colloc', phrase, trans, example: cell(r, 3), head: cell(r, 4), memo: cell(r, 5) } });
       } else {
         const word = cell(r, 1), trans = cell(r, 2);

@@ -23,6 +23,7 @@
   let engine = null;
   let dailyWriter = null;   // cr_daily を書く関数（ログイン中だけ）
   const DAILY_KEY = 'cr_daily_pending';
+  const SHARE_KEY = 'corok-share-temper';   // Temper と 1日の記録（cr_daily）を共有するか。'0' のとき共有しない（既定は共有する）
   let fb = null;
   let status = 'off'; // off | signedout | connecting | synced | offline | error:*
   let user = null;
@@ -230,7 +231,7 @@
     renderCard();
   }
   function clearConfig() {
-    confirm('同期をやめますか', 'この端末の同期設定を消します。この端末のデータと、クラウド上のデータはそのまま残ります。', () => {
+    confirm('同期を止めますか', 'この端末の同期設定を消します。この端末のデータと、クラウド上のデータはそのまま残ります。', () => {
       stopEngine();
       try {
         localStorage.removeItem(CONFIG_KEY); localStorage.removeItem(LINKED_KEY);
@@ -284,16 +285,16 @@
     const cfg = loadConfig();
     if (!cfg) {
       el.innerHTML = head
-        + '<p class="row-note">Temper の設定ファイル（Temper/sync-config.json）が見つかると、自動でつながります。見つからないときだけ、下に Firebase の構成を貼り付けてください。</p>'
+        + '<p class="row-note">Temper の設定が見つかると、自動でつながります。見つからないときだけ、Firebase の構成を貼り付けてください。</p>'
         + '<div class="row col"><textarea id="sync-config" class="field" rows="4" placeholder="Firebaseの構成（const firebaseConfig = {…}）を貼り付け"></textarea></div>'
         + '<div class="row actions"><button class="link" onclick="CK.Sync.saveConfig()">同期を設定する</button></div>';
       return;
     }
     if (user) {
+      const on = shareOn();
       el.innerHTML = head
-        + '<p class="row-note pre" id="sync-verify"></p>'
-        + '<div class="row actions"><button class="link" onclick="CK.Sync.syncNow()">いますぐ同期</button><button class="link" onclick="CK.Sync.verify()">全件を照合</button></div>'
-        + '<div class="row actions"><button class="link quiet" onclick="CK.Sync.signOut()">ログアウト</button><button class="link danger" onclick="CK.Sync.clearConfig()">同期をやめる</button></div>';
+        + `<div class="row"><span class="row-l" id="sync-share-l">Temperと共有する</span><button type="button" class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="sync-share-l" onclick="CK.Sync.toggleShare()"><span class="switch-knob"></span></button></div>`
+        + '<div class="row actions"><button class="link quiet" onclick="CK.Sync.signOut()">ログアウト</button><button class="link danger" onclick="CK.Sync.clearConfig()">同期の停止</button></div>';
       return;
     }
     const email = lsGet(EMAIL_KEY) || lsGet(TEMPER_EMAIL_KEY) || '';
@@ -301,8 +302,8 @@
       + '<div class="row col"><input id="sync-email" class="field" type="email" autocomplete="username" placeholder="メールアドレス" value="' + esc(email) + '">'
       + '<input id="sync-pw" class="field" type="password" autocomplete="current-password" placeholder="パスワード（6文字以上）"></div>'
       + '<div class="row actions"><button class="link" onclick="CK.Sync.auth(\'in\')">ログイン</button><button class="link" onclick="CK.Sync.auth(\'up\')">新規登録</button>'
-      + '<button class="link danger" onclick="CK.Sync.clearConfig()">同期をやめる</button></div>'
-      + '<p class="row-note">' + (lsGet(LINKED_KEY) ? 'Temper と同じ Firebase に、自動でつながっています。' : '') + 'Temper と同じメールアドレス・パスワードでログインしてください（この端末で1回だけ必要です。アプリごとにログインは別になります）。</p>';
+      + '<button class="link danger" onclick="CK.Sync.clearConfig()">同期の停止</button></div>'
+      + '<p class="row-note">' + (lsGet(LINKED_KEY) ? 'Temper と同じ Firebase に、自動でつながっています。' : '') + 'Temper と同じメールアドレスとパスワードでログインします。</p>';
   }
 
   /* 1日の記録（cr_daily）。書くだけで、読まない。送れなかった分は端末に溜めて、次に送る */
@@ -318,8 +319,15 @@
     }
     writePending(p);
   }
+  function shareOn() { try { return localStorage.getItem(SHARE_KEY) !== '0'; } catch (e) { return true; } }
+  function toggleShare() {
+    const next = !shareOn();
+    try { localStorage.setItem(SHARE_KEY, next ? '1' : '0'); } catch (e) { toast('保存できませんでした'); return; }
+    renderCard();
+    toast(next ? 'Temperと共有します' : 'Temperと共有しません');
+  }
   function pushDaily(rec) {
-    if (!okRec(rec)) return;
+    if (!okRec(rec) || !shareOn()) return;   // 共有を切っているときは、記録を送らず、溜めもしない
     const p = readPending(); p[rec.date] = rec; writePending(p);   // まず端末に置いてから送る（送れなくても失われない）
     flushDaily();
   }
@@ -327,7 +335,7 @@
   window.CK = window.CK || {};
   window.CK.Sync = {
     notifyLocalChange() { if (engine) engine.notifyLocalChange(); },
-    pushDaily,
+    pushDaily, shareOn, toggleShare,
     active() { return !!engine; },
     renderCard, saveConfig, useTemperConfig, auth, signOut, clearConfig, syncNow, verify,
     parseFirebaseConfig, discoverLinkedConfig, consistent, // テスト用

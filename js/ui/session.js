@@ -53,9 +53,9 @@ function renderPrompt(q) {
   P.className = 'sentence-text colloc';
   const slot = '<span class="blank-slot" aria-label="空欄">＿＿＿</span>';
   const head = q.head ? `<div class="q-head">${esc(q.head)}</div>` : '';
-  const trans = `<div class="q-trans">${esc(q.trans)}</div>`;
+  const trans = `<div class="q-trans">${markBrackets(q.trans)}</div>`;
   const sent = (first) => q.segs ? `<div class="q-sentence${first ? ' first' : ''}">${q.segs.map(s => s.blank ? slot : esc(s.text)).join('')}</div>` : '';
-  P.innerHTML = q.key === 'pick' ? head + trans : q.key === 'recall' ? head + trans + sent(false) : sent(true) + `<div class="q-trans sub">${esc(q.trans)}</div>`;
+  P.innerHTML = q.key === 'pick' ? head + trans : q.key === 'recall' ? head + trans + sent(false) : sent(true) + `<div class="q-trans sub">${markBrackets(q.trans)}</div>`;
 }
 
 /** 答える部品（4択のボタン、または入力欄）を area に作る。入力欄の配列を返す（4択のときは空） */

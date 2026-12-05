@@ -24,10 +24,7 @@ function createDeck() {
   toast(`「${name}」を作成しました`);
   try { localStorage.setItem(LAST_DECK_KEY, String(id)); } catch (e) { /* 覚えられなくても続ける */ }
   renderAll();
-  if (_newDeckCtx === 'import') {
-    populateImportDeckSelect();
-    document.getElementById('import-deck-select').value = id;
-  } else if (document.getElementById('screen-home').classList.contains('active')) showPlace(getCurrentDestination(id));
+  if (document.getElementById('screen-home').classList.contains('active')) showPlace(getCurrentDestination(id));
 }
 function confirmDeleteDeck(id) {
   const name = (loadDecks().find(d => d.id === id) || {}).name || '';
@@ -41,6 +38,7 @@ function deleteDeck(id) {
   closeModal('sheet-board');
   toast('削除しました');
   renderAll();
+  if (document.body.dataset.screen === 'words') showScreen('decks');
 }
 
 /* ---------- 選んでいる単語帳 ---------- */
@@ -83,8 +81,8 @@ function renderHome() {
   const hero = document.getElementById('home-hero');
   renderDeckSheet(decks, words, now);
   if (!decks.length) {
-    hero.innerHTML = `<div class="empty-card">${ICON.compass(44, 1.5)}<h2>最初の単語帳をつくりましょう</h2><p>単語帳ごとに、世界のどこかの風景が背景になります。1回の学習が、1つの旅になります。</p>`
-      + `<button class="btn primary lg block" onclick="openNewDeckModal()">単語帳をつくる</button><button class="btn block" onclick="showScreen('data')">ファイルから取り込む</button></div>`;
+    hero.innerHTML = `<div class="empty-card">${ICON.compass(44, 1.5)}<h2>最初の単語帳をつくりましょう</h2>`
+      + `<button class="btn primary lg block" onclick="showScreen('decks')">単語帳をつくる</button></div>`;
     return;
   }
   const id = selectedDeckId(), deck = decks.find(d => d.id === id);
@@ -127,10 +125,23 @@ function renderHome() {
   hero.innerHTML = `<div class="hero-head"><h1 class="hero-place"${placeFont(dest.city) ? ` style="font-size:${placeFont(dest.city)}"` : ''}>${cityHtml(dest.city)}</h1><p class="hero-coord">${ICON.pin(14)}<span>${esc(coordLabel(dest))}</span></p></div>`
     + ticket + kindSwitchHtml(id, sAll.kinds, kind) + (cta ? `<div class="hero-go">${cta}</div>` : '')
     + `<div class="hero-foot"><button class="btn" onclick="openDeckSheet()" aria-haspopup="dialog" aria-label="単語帳を切り替える（いま: ${esc(deck.name)}）"><span class="t">${esc(deck.name)}</span>${ICON.chevD(16)}</button>`
-    + `<button class="btn icon" onclick="openBoarding(${idn})" aria-haspopup="dialog" aria-label="学習のしかた" title="学習のしかた">${ICON.sliders(20)}</button></div>${msg}`;
+    + `<button class="btn icon" onclick="openBoarding(${idn})" aria-haspopup="dialog" aria-label="答え方" title="答え方">${ICON.sliders(20)}</button></div>${msg}`;
 }
 function addFirstItem(deckId) { openWords(deckId); setTimeout(() => openWordModal(), 80); }
-function renderAll() { try { renderHome(); } catch (e) { console.error('[CoroK] renderHome failed', e); throw e; } }
+function renderAll() { try { renderHome(); if (typeof renderDeckIndex === 'function') renderDeckIndex(); } catch (e) { console.error('[CoroK] renderHome failed', e); throw e; } }
+
+/* ---------- 単語帳の一覧（タブ） ---------- */
+function renderDeckIndex() {
+  const el = document.getElementById('deck-index'); if (!el) return;
+  const decks = loadDecks(), words = loadWords(), now = Date.now();
+  if (!decks.length) { el.innerHTML = `<div class="empty">${ICON.stack(40, 1.5)}<p>まだ単語帳がありません</p><small>右上の「新規作成」からつくれます。</small></div>`; return; }
+  el.innerHTML = decks.map(d => {
+    const s = deckStats(d.id, words, now), id = Number(d.id);
+    return `<div class="deck-tile" role="button" tabindex="0" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openWords(${id})}" onclick="openWords(${id})">`
+      + `<div class="deck-main"><div class="deck-name">${esc(d.name)}</div><div class="deck-meta"><span>${s.items} 項目</span>${s.due > 0 ? `<span class="due">復習 ${s.due}</span>` : ''}</div></div>`
+      + `<span class="row-go" aria-hidden="true">${ICON.chev(18)}</span></div>`;
+  }).join('');
+}
 
 /* ---------- 単語帳の切り替え（シート） ---------- */
 function renderDeckSheet(decks, words, now) {
@@ -159,8 +170,6 @@ function openBoarding(deckId) {
   renderBoardScreen(deckId);
   openModal('sheet-board');
 }
-function setBoardMode(deckId, mode) { setDeckOpt(deckId, 'optMode', mode); renderBoardScreen(deckId); renderHome(); }
-function setBoardCount(deckId, count) { setDeckOpt(deckId, getMode(deckId) === 'random' ? 'optRand' : 'optDue', count); renderBoardScreen(deckId); renderHome(); }
 function setBoardDir(deckId, v) { setDeckOpt(deckId, 'optDir', v); renderBoardScreen(deckId); }
 function setBoardFmt(deckId, v) { setDeckOpt(deckId, 'optFmt', v); renderBoardScreen(deckId); renderHome(); }
 
@@ -178,56 +187,13 @@ function renderBoardScreen(deckId) {
   const deck = loadDecks().find(d => d.id === deckId);
   const pass = document.getElementById('board-pass');
   if (!deck) { pass.innerHTML = ''; return; }
-  const words = loadWords(), now = Date.now();
-  const s = deckStats(deckId, words, now, getKind(deckId));
-  const mode = getMode(deckId), direction = getDirection(deckId), format = getFormat(deckId);
-  const fixed = direction !== 'auto' || format !== 'auto';
-  const plan = planFor(deckId);
+  const words = loadWords();
+  const direction = getDirection(deckId), format = getFormat(deckId);
   const hasWord = words.some(w => String(w.deckId) === String(deckId) && CK.SRS.kindOf(w) === 'word');
-  document.getElementById('board-title').textContent = deck.name;
-  const pool = s.cards, count = getRandomCount(deckId);
-  const counts = [10, 20, 30, 50].filter(c => c < pool);
-  const all = count === 0 || count >= pool;
-  const countPills = counts.map(c => `<button class="count-pill ${count === c ? 'active' : ''}" aria-pressed="${count === c}" onclick="setBoardCount(${deckId},${c})">${c}問</button>`).join('')
-    + `<button class="count-pill ${all ? 'active' : ''}" aria-pressed="${all}" onclick="setBoardCount(${deckId},0)">すべて（${pool}問）</button>`;
+  document.getElementById('board-title').textContent = '答え方';
   const pr = v => `aria-pressed="${v ? 'true' : 'false'}"`;
-  // 「今日は何問・何分・内訳」はホームの乗車券にあるので、ここでは繰り返さない。例外（上限を超えた・復習がたまった）のときだけ一言添える
-  const notes = plan.cards.length
-    ? `${plan.deferred ? `<p class="journey-note">復習が ${plan.deferred} 問あります。1日の量を超える分は、明日以降に回します。</p>` : ''}${(plan.newLimit === 0 && plan.overdue >= plan.sessionSize * 2) ? '<p class="journey-note">復習がたまっているので、今日は新しい項目を出しません。</p>' : ''}`
-    : `<p class="panel-note">${s.cards ? '今日の旅程は終わっています。「自由に練習」なら、続けて学習できます。' : 'まだ項目がありません。「項目を管理する」から追加するか、取り込みで増やしましょう。'}</p>`;
-
-  pass.innerHTML = `
-    <div class="opt">
-      <div class="seg" role="group" aria-label="出題">
-        <button class="seg-item ${mode === 'due' ? 'active' : ''}" ${pr(mode === 'due')} onclick="setBoardMode(${deckId},'due')">今日の旅程<span class="seg-sub">${plan.cards.length}問</span></button>
-        <button class="seg-item ${mode === 'random' ? 'active' : ''}" ${pr(mode === 'random')} onclick="setBoardMode(${deckId},'random')">自由に練習<span class="seg-sub">記録に残さない</span></button>
-      </div>
-      ${mode === 'random' ? `<div class="count-row">${countPills}</div>` : notes}
-    </div>
-    <details class="more tight"${fixed ? ' open' : ''}>
-      <summary>答え方・向きを固定する</summary>
-      <div class="more-body">
-        <p class="journey-note" style="margin:0 0 var(--s3)">ふだんは自動です。覚えはじめは4択、定着してきたら入力で出し、間違えたら4択に戻します。</p>
-        <div class="opt">
-          <div class="seg" id="fmt-${deckId}" role="group" aria-label="答え方">
-            <button class="seg-item ${format === 'auto' ? 'active' : ''}" ${pr(format === 'auto')} onclick="setBoardFmt(${deckId},'auto')">自動</button>
-            <button class="seg-item ${format === 'choice' ? 'active' : ''}" ${pr(format === 'choice')} onclick="setBoardFmt(${deckId},'choice')">4択</button>
-            <button class="seg-item ${format === 'input' ? 'active' : ''}" ${pr(format === 'input')} onclick="setBoardFmt(${deckId},'input')">入力</button>
-          </div>
-        </div>
-        ${hasWord ? `<div class="opt">
-          <div class="seg" id="dir-${deckId}" role="group" aria-label="単語の向き">
-            <button class="seg-item ${direction === 'auto' ? 'active' : ''}" ${pr(direction === 'auto')} onclick="setBoardDir(${deckId},'auto')">自動</button>
-            <button class="seg-item ${direction === 'm2w' ? 'active' : ''}" ${pr(direction === 'm2w')} onclick="setBoardDir(${deckId},'m2w')">意味 → 単語</button>
-            <button class="seg-item ${direction === 'w2m' ? 'active' : ''}" ${pr(direction === 'w2m')} onclick="setBoardDir(${deckId},'w2m')">単語 → 意味</button>
-          </div>
-        </div>` : ''}
-      </div>
-    </details>
-    ${s.held ? `<p class="panel-note">何度も間違えて保留にした項目が ${s.held} 件あります。</p>` : ''}
-    <div class="panel-actions">
-      <button class="btn block" onclick="closeModal('sheet-board');openWords(${deckId})">項目を管理する</button>
-      <button class="sheet-del" onclick="confirmDeleteDeck(${deckId})">この単語帳を削除する</button>
-    </div>
-  `;
+  const seg = (id, label, cur, opts, fn) => `<div class="opt"><div class="seg" id="${id}-${deckId}" role="group" aria-label="${label}">`
+    + opts.map(([v, t]) => `<button class="seg-item ${cur === v ? 'active' : ''}" ${pr(cur === v)} onclick="${fn}(${deckId},'${v}')">${t}</button>`).join('') + '</div></div>';
+  pass.innerHTML = seg('fmt', '答え方', format, [['auto', '自動'], ['choice', '4択'], ['input', '入力']], 'setBoardFmt')
+    + (hasWord ? seg('dir', '単語の向き', direction, [['auto', '自動'], ['m2w', '意味 → 単語'], ['w2m', '単語 → 意味']], 'setBoardDir') : '');
 }

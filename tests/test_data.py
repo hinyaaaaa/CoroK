@@ -84,8 +84,8 @@ with sync_playwright() as p:
 
     # 5. 控えから戻す
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(400)
-    ok('件の控え' in pg.inner_text('#snapshot-btn') and not pg.is_disabled('#snapshot-btn'), '「直前の状態に戻す」が使える', pg.inner_text('#snapshot-btn'))
-    pg.click('#snapshot-btn'); pg.wait_for_timeout(300)
+    ok(pg.query_selector('#snapshot-btn') is None, '設定に「直前の状態に戻す」の入口は無い（v1.17.0）')
+    pg.evaluate("restoreSnapshot()"); pg.wait_for_timeout(300)
     ok('単語帳 3 冊・項目 1929 件' in pg.inner_text('#confirm-sub'), '戻す前に、控えの中身（3冊・1,929件）を見せる', pg.inner_text('#confirm-sub'))
     pg.click('#confirm-ok-btn'); pg.wait_for_timeout(700)
     s = st()
@@ -116,23 +116,22 @@ with sync_playwright() as p:
     ok(key(back['words']) == key(orig['words']) and sorted(d['id'] for d in back['decks']) == sorted(d['id'] for d in orig['decks']), '書き出した JSON を読み戻すと、元の中身と一致する')
 
     # 7. 表で書き出す機能は無い（v1.16.0 で廃止）。バックアップは設定の画面にある
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
+    pg.evaluate("showScreen('decks')"); pg.wait_for_timeout(300)
     ok(pg.query_selector('#export-deck-select') is None and not pg.evaluate("typeof exportTable === 'function'"), '「表で書き出す」は無い')
-    ok(pg.inner_text('#screen-data .page-title') == '取り込み' and pg.query_selector('#screen-data #restore-file') is None, '取り込みの画面には、取り込みだけがある')
+    ok(pg.inner_text('#screen-decks .page-title') == '単語帳' and pg.query_selector('#screen-decks #restore-file') is None, '単語帳の画面には、バックアップの部品は無い')
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
-    ok(pg.query_selector('#screen-settings #restore-file') is not None and '書き出す（JSON）' in pg.inner_text('#screen-settings'), 'バックアップ（書き出す・取り込む・戻す）は設定の画面にある')
+    ok(pg.query_selector('#screen-settings #restore-file') is not None and 'バックアップを書きだす' in pg.inner_text('#screen-settings') and 'JSONファイルから読み込む' in pg.inner_text('#screen-settings'), 'バックアップ（書きだす・読み込む）は設定の画面にある')
 
     # 8. CSV と Excel を取り込みで読む（Excel の部品は、Excel を選んだときだけ読み込む）
     first = back['decks'][0]
     n_words = 5
     csv_path = os.path.join(TMP, 'in.csv')
     open(csv_path, 'wb').write(('\ufeffNo,単語,意味,メモ\r\n' + ''.join(f'{i},csvword{i},意味{i},\r\n' for i in range(1, n_words + 1))).encode('utf-8'))
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
+    pg.evaluate(f"openWords({first['id']})"); pg.wait_for_timeout(300)
     ok(not pg.evaluate("typeof window.XLSX !== 'undefined'"), 'Excel の部品は、起動時には読み込まない')
     pg.set_input_files('#file-input', csv_path); pg.wait_for_timeout(700)
-    ok(f'{n_words} 語を取り込めます' in pg.inner_text('#preview-count'), 'CSV を取り込み画面で読める', pg.inner_text('#preview-count'))
+    ok(f'単語 {n_words} を追加できます' in pg.inner_text('#preview-count'), 'CSV を単語帳の画面で読める（プレビューのシートが開く）', pg.inner_text('#preview-count'))
     ok(not pg.evaluate("typeof window.XLSX !== 'undefined'"), 'CSV では Excel の部品を読み込まない')
-    pg.select_option('#import-deck-select', str(first['id']))
     pg.evaluate("importWords()"); pg.wait_for_timeout(400)
     ok(len(st()['words']) == len(back['words']) + n_words, 'CSV から語が追加される')
     import openpyxl
@@ -141,15 +140,23 @@ with sync_playwright() as p:
     for i in range(1, 4): ws.append([i, f'xlword{i}', f'意味{i}', ''])
     ws2 = wb.create_sheet('コロケーション'); ws2.append(['No', 'フレーズ', '意味']); ws2.append([1, '{{make}} a decision', '決断する'])
     wb.save(xl_path)
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
     pg.set_input_files('#file-input', xl_path); pg.wait_for_timeout(1200)
-    ok(pg.evaluate("typeof window.XLSX !== 'undefined'") and '3 語を取り込めます' in pg.inner_text('#preview-count'), 'Excel を選ぶと、その時に部品を読み込んで表を読める', pg.inner_text('#preview-count'))
+    ok(pg.evaluate("typeof window.XLSX !== 'undefined'") and '単語 3 を追加できます' in pg.inner_text('#preview-count'), 'Excel を選ぶと、その時に部品を読み込んで表を読める', pg.inner_text('#preview-count'))
     pg.click('#import-sheet-tabs button:nth-child(2)'); pg.wait_for_timeout(300)
-    ok('コロケーションの表' in pg.inner_text('#preview-count'), 'シートを切り替えられる（コロケーション）', pg.inner_text('#preview-count'))
+    ok('コロケーション 1' in pg.inner_text('#preview-count'), 'シートを切り替えられる（コロケーション）', pg.inner_text('#preview-count'))
     pg.evaluate("clearImport()")
+    pcsv = os.path.join(TMP, 'pair.csv')
+    open(pcsv, 'wb').write(('\ufeffNo,単語,意味,フレーズ,フレーズの意味\r\n1,feed,食べ物を与える,I [am fed up] with you,私はあなたに[うんざりしている]。\r\n2,eat,食べる,,\r\n').encode('utf-8'))
+    n0 = len(st()['words'])
+    pg.set_input_files('#file-input', pcsv); pg.wait_for_timeout(700)
+    ok('単語 2・コロケーション 1' in pg.inner_text('#preview-count'), '単語＋フレーズの表: プレビューに内訳が出る', pg.inner_text('#preview-count'))
+    pg.evaluate("importWords()"); pg.wait_for_timeout(400)
+    ws_ = st()['words']
+    fe = [w for w in ws_ if w.get('word') == 'feed']; co = [w for w in ws_ if w.get('kind') == 'colloc' and w.get('head') == 'feed']
+    ok(len(ws_) == n0 + 3 and len(fe) == 1 and fe[0]['trans'] == '食べ物を与える' and len(co) == 1 and co[0]['phrase'] == 'I {{am fed up}} with you' and co[0]['trans'] == '私はあなたに[うんざりしている]。', '1行から、単語（feed）とコロケーション（見出し語 feed）の2項目ができる', [w.get('phrase') for w in co])
     big = os.path.join(TMP, 'big.csv'); open(big, 'wb').write(b'a,b\n' + b'x,y\n' * 2_500_000)
     pg.set_input_files('#file-input', big); pg.wait_for_timeout(500)
-    ok('大きすぎます' in pg.inner_text('#toast') and pg.evaluate("document.getElementById('import-preview').style.display") == 'none', '大きすぎる表（8MB超）は読まない')
+    ok('大きすぎます' in pg.inner_text('#toast') and not pg.evaluate("document.getElementById('sheet-table').classList.contains('open')"), '大きすぎる表（8MB超）は読まない')
     ok(not errs, 'ページエラーなし', errs)
     b.close()
 httpd.shutdown()

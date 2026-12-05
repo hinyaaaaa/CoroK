@@ -155,10 +155,9 @@ with sync_playwright() as p:
     # 5. 「4択に固定」の設定（くわしい設定の中）
     pg.evaluate("showScreen('home')"); pg.wait_for_timeout(300)
     pg.evaluate("openBoarding(1)"); pg.wait_for_timeout(500)
-    ok(pg.evaluate("!!document.querySelector('#board-pass details.more')") and '答え方・向きを固定する' in pg.inner_text('#board-pass'), '学習のしかた: 答え方・向きは「固定する」にたたまれている')
+    ok(not pg.evaluate("!!document.querySelector('#board-pass details.more')") and pg.evaluate("!!document.querySelector('#fmt-1')"), '答え方のシート: 答え方と向きだけが、たたまずに並ぶ')
     labels = pg.evaluate("[...document.querySelectorAll('#fmt-1 .seg-item')].map(b=>b.textContent.trim())")
     ok(labels == ['自動', '4択', '入力'] and pg.evaluate("document.querySelector('#fmt-1 .seg-item.active').textContent.trim()") == '自動', '答え方は 自動／4択／入力（既定は自動）', labels)
-    pg.evaluate("document.querySelector('#board-pass details.more').open=true")
     pg.click('#fmt-1 .seg-item:nth-child(2)'); pg.wait_for_timeout(250)
     ok(ls('cr_decks')[0]['optFmt'] == 'choice', '4択に固定できる')
     pg.evaluate("closeModal('sheet-board')")
@@ -192,13 +191,12 @@ with sync_playwright() as p:
     # 7. 用語の表（CSV）を取り込む
     csv = '\ufeffNo,用語,説明,メモ\r\n1,TCP/IP,インターネットの基本的な通信規約,\r\n2,HTTP|ハイパーテキスト転送プロトコル,Web でデータをやり取りする規約,\r\n3,説明なし,,\r\n'
     path = os.path.join(TMP, 'terms.csv'); open(path, 'w', encoding='utf-8').write(csv)
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(400)
+    pg.evaluate("openWords(1)"); pg.wait_for_timeout(400)
     pg.set_input_files('#file-input', path); pg.wait_for_timeout(900)
     pv = pg.inner_text('#preview-count')
-    ok('用語' in pv and '2 用語' in pv and '1 行は取り込めません' in pv, '取り込みプレビュー: 用語の表として読む（2件取込・1行不可）', pv)
+    ok('用語 2' in pv and '1 行は追加できません' in pv, '取り込みプレビュー: 用語の表として読む（2件取込・1行不可）', pv)
     before = len(ls('cr_words'))
-    pg.evaluate("document.getElementById('import-deck-select').value='1'")
-    pg.click('#import-preview .btn.primary'); pg.wait_for_timeout(500)
+    pg.click('#sheet-table .btn.primary'); pg.wait_for_timeout(500)
     after = ls('cr_words')
     imp = [w for w in after if w.get('term') in ('TCP/IP', 'HTTP|ハイパーテキスト転送プロトコル')]
     ok(len(after) == before + 2 and len(imp) == 2 and all(w['kind'] == 'term' for w in imp), '用語2件を取り込み（TCP/IP の / はそのまま）', len(after) - before)

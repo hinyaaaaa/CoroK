@@ -83,7 +83,7 @@ with sync_playwright() as p:
     pg.evaluate("openBoarding(1)"); pg.wait_for_timeout(400)
     board = pg.inner_text('#board-pass')
     hero = pg.inner_text('#home-hero')
-    ok('今日の旅程' in board and '自由に練習' in board and '4択' in board and '項目を管理する' in board, 'ボード: 出題・答え方・管理の入口だけ（内訳はホームの乗車券）', board.replace('\n', ' ')[:200])
+    ok('4択' in board and '入力' in board and '自動' in board and '項目を管理' not in board and '削除' not in board and '今日の旅程' not in board, '答え方のシート: 答え方だけ（削除・管理の入口は単語帳のタブ）', board.replace('\n', ' ')[:200])
     ok(pg.evaluate("document.querySelectorAll('#home-today .dots i.review').length") == 2 and pg.evaluate("document.querySelectorAll('#home-today .dots i.new').length") == 4, 'ホームの乗車券: 復習2・新規4を印の並びで示す', hero.replace('\n', ' ')[:200])
     plan = pg.evaluate("planFor(1)")
     ok(len(plan['cards']) == 6 and len({c['itemId'] for c in plan['cards']}) == 6, '旅程: 6問・同じ項目の別種類なし')
@@ -182,11 +182,11 @@ with sync_playwright() as p:
     csv = os.path.join(TMP, 'colloc.csv')
     open(csv, 'w', encoding='utf-8').write('No,フレーズ,意味,例文,見出し語,メモ\n1,{{give}} a speech,演説をする,He gave a speech.,speech,\n2,{{deliver}} a speech,演説を行う,,speech,\n3,missing blank,だめ,,,\n')
     before = len(ls('cr_words'))
-    pg.evaluate("showScreen('data')"); pg.wait_for_timeout(300)
+    pg.evaluate("openWords(1)"); pg.wait_for_timeout(300)
     pg.set_input_files('#file-input', csv); pg.wait_for_timeout(700)
     pv = pg.inner_text('#preview-count')
-    ok('コロケーション' in pv and '2 コロケーション' in pv and '1 行は取り込めません' in pv, '取り込みプレビュー: 2件取込・1行不可', pv)
-    pg.click('#import-preview .btn.primary'); pg.wait_for_timeout(400)
+    ok('コロケーション 2' in pv and '1 行は追加できません' in pv, '取り込みプレビュー: 2件取込・1行不可', pv)
+    pg.click('#sheet-table .btn.primary'); pg.wait_for_timeout(400)
     after = ls('cr_words')
     ok(len(after) == before + 2 and sum(1 for w in after if w.get('phrase', '').endswith('a speech')) == 2, 'コロケーション2件を取り込み', len(after) - before)
 
@@ -209,7 +209,7 @@ with sync_playwright() as p:
     # 11. 学習量は自動。設定に選ぶ部品は無く、値を見せるだけ
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
     ok(pg.query_selector('#ls-sessionSize') is None and pg.query_selector('#ls-retention') is None and pg.query_selector('#learn-more') is None, '設定: 学習量を選ぶ部品は無い')
-    ok('1日の目安' in pg.inner_text('#learn-settings') and '自動' in pg.inner_text('#screen-settings'), '設定: 学習量は自動で決まる（目安だけ見せる）', pg.inner_text('#learn-settings').replace('\n', ' '))
+    ok(pg.query_selector('#learn-settings') is None and '1日の目安' not in pg.inner_text('#screen-settings'), '設定: 学習量の欄は無い（v1.17.0）')
     ok(pg.evaluate("planFor(1).sessionSize") == 6, '（テストの上限が旅程に反映）')
 
     # 12. 旅の手帳・ナビ

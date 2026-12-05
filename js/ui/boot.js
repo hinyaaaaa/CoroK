@@ -22,6 +22,17 @@ async function setupServiceWorker() {
   } catch (e) { /* 修復に失敗しても起動は続ける */ }
 })();
 
+/* v1.17.0: 「答え方」のシートから「今日の旅程／自由に練習」の切り替えを外した。以前に「自由に練習」を選んだままの単語帳は、1回だけ「今日の旅程」に戻す
+   （戻す手段が無くなるため）。自由に練習は、旅程が終わったときのホームのボタンから始める */
+(function migrateMode1170() {
+  try {
+    if (localStorage.getItem('cr_mig_mode_1170')) return;
+    const ds = loadDecks();
+    if (ds.some(d => d.optMode === 'random')) { ds.forEach(d => { if (d.optMode === 'random') d.optMode = 'due'; }); saveDecks(ds); }
+    localStorage.setItem('cr_mig_mode_1170', '1');
+  } catch (e) { /* 戻せなくても起動は続ける */ }
+})();
+
 mountStaticIcons();
 if (CK.Speech) CK.Speech.init();
 renderAll();

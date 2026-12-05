@@ -15,9 +15,16 @@
   const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const splitAlts = s => String(s).split(/[\/／]/).map(x => x.trim()).filter(Boolean);
 
+  /** `[ ]`（全角も可）で書かれた隠す部分を `{{ }}` に直す。`{{ }}` がすでにあるフレーズには触れない */
+  function normalizePhrase(s) {
+    const src = String(s == null ? '' : s);
+    if (src.indexOf('{{') !== -1) return src;
+    return src.replace(/[\[［]([^\[\]［］]+)[\]］]/g, '{{$1}}');
+  }
+
   /** phrase を解析する。戻り値: { ok, parts:[{text, blank, alts?, idx?}], blanks:[{alts}], full } */
   function parse(phrase) {
-    const src = String(phrase == null ? '' : phrase);
+    const src = normalizePhrase(phrase);
     const parts = [], blanks = [];
     const re = /\{\{([^{}]*)\}\}/g;
     let last = 0, m;
@@ -164,7 +171,7 @@
     return q.answers.every((alts, i) => judgeBlank(arr[i], alts));
   }
 
-  const api = { KEYS, KEY_LABEL, norm, parse, fulls, isValid, judgeBlank, judgeBlanks, judgeFull, judge, clozeFromExample, distractors, build };
+  const api = { KEYS, KEY_LABEL, norm, normalizePhrase, parse, fulls, isValid, judgeBlank, judgeBlanks, judgeFull, judge, clozeFromExample, distractors, build };
   CK.Colloc = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

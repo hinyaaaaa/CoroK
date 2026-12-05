@@ -49,12 +49,12 @@ function renderWords() {
     const state = s.key === 'due' ? '<span class="wr-state due">復習待ち</span>' : s.key === 'held' ? '<span class="wr-state held">保留中</span>' : '';
     const id = esc(w.id);
     return `<div class="word-row${w.held ? ' held' : ''}" role="button" tabindex="0" data-id="${id}" onclick="openWordModal(this.dataset.id)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openWordModal(this.dataset.id)}">`
-      + `<div class="wr-main"><div class="wr-word ${isC || isLatin(isT ? CK.Term.parse(w.term).main : w.word) ? 'lat' : 'ja'}">${title}${bad}</div><div class="wr-trans">${esc(w.trans)}</div></div>${state}`
+      + `<div class="wr-main"><div class="wr-word ${isC || isLatin(isT ? CK.Term.parse(w.term).main : w.word) ? 'lat' : 'ja'}">${title}${bad}</div><div class="wr-trans">${markBrackets(w.trans)}</div></div>${state}`
       + (w.held ? `<button class="btn ghost sm" data-id="${id}" onclick="event.stopPropagation();releaseHeld(this.dataset.id)">戻す</button>` : '') + `</div>`;
   }).join('');
   const more = list.length > wordsShown ? `<button class="btn jr-more" onclick="moreWords()">さらに表示（残り ${list.length - wordsShown} 件）</button>` : '';
   document.getElementById('word-list').innerHTML = list.length ? rows + more
-    : `<div class="empty">${ICON.note(40, 1.5)}<p>${all.length ? '見つかりませんでした' : 'まだ項目がありません'}</p>${all.length ? '' : '<small>右上の「追加」か、取り込み・書き出しの画面で増やせます。</small>'}</div>`;
+    : `<div class="empty">${ICON.note(40, 1.5)}<p>${all.length ? '見つかりませんでした' : 'まだ項目がありません'}</p>${all.length ? '' : '<small>右上の「CSVから追加」か、「追加」で増やせます。</small>'}</div>`;
 }
 function releaseHeld(id) {
   const words = loadWords();
@@ -132,12 +132,13 @@ function saveWord(keepOpen) {
   const old = editingWordId != null ? words.find(x => String(x.id) === String(editingWordId)) : null;
   let title = '';
   if (editKind === 'colloc') {
-    const phrase = document.getElementById('phrase-in').value.trim();
+    let phrase = document.getElementById('phrase-in').value.trim();
     const example = document.getElementById('example-in').value.trim();
     const head = document.getElementById('head-in').value.trim();
     if (!phrase || !trans) { toast('フレーズと意味は必須です'); return; }
-    if (!CK.Colloc.parse(phrase).ok) { toast('隠す部分を {{ }} で囲んでください'); return; }
+    if (!CK.Colloc.parse(phrase).ok) { toast('隠す部分を [ ] で囲んでください'); return; }
     title = CK.Colloc.parse(phrase).full;
+    phrase = CK.Colloc.normalizePhrase(phrase);
     if (old) { Object.assign(old, { phrase, trans, memo, updatedAt: Date.now() }); if (example) old.example = example; else delete old.example; if (head) old.head = head; else delete old.head; }
     else words.push(makeItem(wordsDeckId, 'colloc', { phrase, trans, memo, example, head }));
   } else if (editKind === 'term') {
