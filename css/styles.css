@@ -659,6 +659,9 @@ body[data-dir="back"] .screen.active{animation:scr-back .52s var(--spring-soft)}
 /* ---------- v1.17.0: 単語帳タブ・同期のスイッチ ---------- */
 .head-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}
 .head-row .page-title{min-width:0}
+.guide-slot{margin-top:var(--s3)}
+.guide-slot .how{margin-bottom:0}
+.table-guide .xl-grid td{white-space:nowrap}
 .deck-index{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3)}
 .deck-index .deck-tile .row-go{color:var(--text-3);display:grid;place-items:center;flex:0 0 auto}
 .deck-index .empty{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-l)}

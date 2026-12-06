@@ -305,52 +305,143 @@
     }
     return -1;
   }
-  /** 表の行 → 項目の候補。kind は見出し行（B列が「フレーズ」「用語」）か、B列に {{ }} が多いかで判定する */
+  /* ---- 表の自動判別（v1.18.0） ----------------------------------------------------
+     1行目の見出しの言葉から、列の役割を決める（列の並び・No 列の有無・日本語/英語のどちらが先かは問わない）。
+     見出しが無い表は、列の中身（{{ }}・[ ]・英字と日本語の割合）から決める。
+       コロケーション … フレーズ（隠す部分が {{ }}）＋意味（＋例文・見出し語・メモ）
+       単語（一義一答）… 単語＋意味。世界史・古文などは「用語」「古語」の見出しで同じように読める
+       用語            … 用語＋説明
+       単語＋コロケーション … コロケーション・意味・例文・元の単語・単語の意味 の6列（元の単語は単語としても入る） */
+  const normLabel = s => str(s).normalize('NFKC').toLowerCase().replace(/[\s\u3000:：]/g, '');
+  const ROLE_WORDS = {
+    no: ['no', 'no.', '番号', '通し番号', '連番', '#', 'id'],
+    phrase: ['コロケーション', 'フレーズ', '連語', '成句', '熟語', '慣用句', '句', 'collocation', 'phrase', 'idiom'],
+    word: ['単語', '英単語', '英語', '古語', '古文単語', '語', '語彙', '漢字', 'word', 'english'],
+    term: ['用語', '語句', '事項', '人物', '人名', '地名', '名称', '術語', '重要語句', 'キーワード', '項目', 'term'],
+    trans: ['意味', '説明', '定義', '日本語', '訳', '和訳', '現代語訳', '現代語', '答え', '解答', '内容', 'meaning', 'japanese'],
+    example: ['例文', '用例', '例', 'example'],
+    head: ['元の単語', '見出し語', '基本語', '原形', '元の語', 'head'],
+    headTrans: ['単語の意味', '見出し語の意味', '元の単語の意味', '元の語の意味', '語の意味'],
+    ptrans: ['フレーズの意味', 'コロケーションの意味', '連語の意味'],
+    memo: ['メモ', '備考', '補足', '注', '出典', 'ノート', 'memo', 'note'],
+  };
+  const ROLE_OF = new Map();
+  Object.keys(ROLE_WORDS).forEach(r => ROLE_WORDS[r].forEach(w => ROLE_OF.set(normLabel(w), r)));
+  const squeeze = v => str(v).replace(/[ \t\u3000]{2,}/g, ' ').trim();       // 連続する空白（PDF 由来の「to   do」など）を1つにする。改行は残す
+  const fixBool = v => (v === 'TRUE' ? 'true' : v === 'FALSE' ? 'false' : v);  // Excel が false / true を TRUE / FALSE に変えた分を戻す
+  const JA = /[\u3040-\u30ff\u3400-\u9fff]/, LAT = /[A-Za-z]/;
+  const isJa = t => JA.test(t), isLat = t => LAT.test(t) && !JA.test(t);
+  const nonEmptyRow = r => !!r && r.some(c => str(c).trim() !== '');
+
+  function headerLayout(first) {
+    const cols = {};
+    (first || []).forEach((c, i) => { const r = ROLE_OF.get(normLabel(c)); if (r && !(r in cols)) cols[r] = i; });
+    if (!('phrase' in cols) && !('word' in cols) && !('term' in cols) && 'head' in cols) { cols.word = cols.head; delete cols.head; }
+    const mains = ['phrase', 'term', 'word'].filter(r => r in cols);
+    if (!mains.length || !('trans' in cols)) return null;
+    if ('ptrans' in cols) return null;                                  // 旧形式（単語・意味・フレーズ・フレーズの意味）は pairOffset が読む
+    const main = mains[0];
+    if (main === 'phrase') return { kind: ('head' in cols && 'headTrans' in cols) ? 'pair' : 'colloc', cols, main: cols.phrase, header: true };
+    return { kind: main, cols, main: cols[main], header: true };
+  }
+  function guessLayout(rows) {
+    const body = rows.filter(nonEmptyRow);
+    if (!body.length) return null;
+    const c = (r, i) => squeeze(r[i]);
+    const frac = (i, f) => body.filter(r => f(c(r, i))).length / body.length;
+    const o = frac(0, t => /^\d*$/.test(t)) >= 0.9 ? 1 : 0;           // A列が数字・空欄ばかりなら No 列
+    const cols = o ? { no: 0 } : {};
+    if (frac(o, hasBlank) > 0.5) {
+      Object.assign(cols, { phrase: o, trans: o + 1, example: o + 2, head: o + 3 });
+      const pair = frac(o + 3, t => isLat(t) && !/\s/.test(t)) > 0.5 && frac(o + 4, t => t !== '') >= 0.9 && frac(o + 4, isJa) > 0.5;
+      if (pair) { cols.headTrans = o + 4; return { kind: 'pair', cols, main: cols.phrase, header: false }; }
+      cols.memo = o + 4;
+      return { kind: 'colloc', cols, main: cols.phrase, header: false };
+    }
+    const swapped = frac(o + 1, isLat) > 0.5 && frac(o, isLat) < 0.5;   // 日本語, 英語 の並び
+    Object.assign(cols, swapped ? { word: o + 1, trans: o, memo: o + 2 } : { word: o, trans: o + 1, memo: o + 2 });
+    return { kind: 'word', cols, main: cols.word, header: false };
+  }
+  const LABEL = { word: '単語（一義一答）', colloc: 'コロケーション', term: '用語', pair: '単語＋コロケーション' };
+
+  /** 表の行 → 項目の候補。種類（単語／コロケーション／用語／単語＋コロケーション）は、見出しの言葉→列の中身の順で自動判別する */
   function parseTable(rows) {
-    const cell = (r, i) => str(r[i]).trim();
-    const first = rows.find(r => r && r.some(c => str(c).trim() !== '')) || [];
+    const first = rows.find(nonEmptyRow) || [];
     const po = pairOffset(rows);
     if (po >= 0) {
       const out = []; let skippedHeader = false;
       rows.forEach((r, i) => {
-        if (!r || !r.some(c => str(c).trim() !== '')) return;
-        if (r === first && cell(r, po) === '単語' && ['フレーズ', 'コロケーション', '例文'].includes(cell(r, po + 2))) { skippedHeader = true; return; }
-        const rowNo = i + 1, word = cell(r, po), trans = cell(r, po + 1), phrase = cell(r, po + 2), ptrans = cell(r, po + 3), memo = cell(r, po + 4);
+        if (!nonEmptyRow(r)) return;
+        const cell = k => squeeze(r[k]);
+        if (r === first && cell(po) === '単語' && ['フレーズ', 'コロケーション', '例文'].includes(cell(po + 2))) { skippedHeader = true; return; }
+        const rowNo = i + 1, word = fixBool(cell(po)), trans = cell(po + 1), phrase = cell(po + 2), ptrans = cell(po + 3), memo = cell(po + 4);
         let reason = '';
         if (!word || !trans) reason = '単語と意味の両方が必要です';
         else if (phrase && !hasBracket(phrase) && phrase.indexOf('{{') === -1) reason = 'フレーズの隠す部分を [ ] で囲んでください';
         else if (phrase && !ptrans) reason = 'フレーズの意味が必要です';
         out.push({ rowNo, ok: !reason, reason, item: { kind: 'pair', word, trans, phrase: phrase ? toPhrase(phrase) : '', ptrans, memo } });
       });
-      return { kind: 'pair', skippedHeader, rows: out };
+      return { kind: 'pair', label: LABEL.pair, auto: 'content', skippedHeader, rows: out };
     }
-    const headerColloc = cell(first, 1) === 'フレーズ';
-    const headerTerm = cell(first, 1) === '用語' && ['説明', '意味', '定義'].includes(cell(first, 2));
-    const headerWord = cell(first, 1) === '単語' && cell(first, 2) === '意味';
-    const body = rows.filter(r => r && cell(r, 1) !== '');
-    const kind = headerColloc ? 'colloc' : headerTerm ? 'term' : headerWord ? 'word' : (body.length && body.filter(r => hasBlank(cell(r, 1))).length * 2 > body.length ? 'colloc' : 'word');
-    const out = []; let skippedHeader = false;
+    let L = headerLayout(first), skippedHeader = false;
+    if (L) skippedHeader = true; else L = guessLayout(rows);
+    if (!L) return { kind: 'word', label: LABEL.word, auto: 'content', skippedHeader: false, rows: [] };
+    const g = (r, role) => (role in L.cols ? squeeze(r[L.cols[role]]) : '');
+    const out = [];
     rows.forEach((r, i) => {
-      if (!r || !r.some(c => str(c).trim() !== '')) return;
-      if (i === rows.indexOf(first) && (headerColloc || headerTerm || headerWord)) { skippedHeader = true; return; }
+      if (!nonEmptyRow(r)) return;
+      if (skippedHeader && r === first) return;
       const rowNo = i + 1;
-      if (kind === 'term') {
-        const term = cell(r, 1), trans = cell(r, 2);
-        const reason = (!term || !trans) ? '用語と説明の両方が必要です' : '';
-        out.push({ rowNo, ok: !reason, reason, item: { kind: 'term', term, trans, memo: cell(r, 3) } });
-      } else if (kind === 'colloc') {
-        const phrase = toPhrase(cell(r, 1)), trans = cell(r, 2);
-        let reason = '';
+      let reason = '', item;
+      if (L.kind === 'term') {
+        const term = g(r, 'term'), trans = g(r, 'trans');
+        if (!term || !trans) reason = '用語と説明の両方が必要です';
+        item = { kind: 'term', term, trans, memo: g(r, 'memo') };
+      } else if (L.kind === 'colloc') {
+        const phrase = toPhrase(g(r, 'phrase')), trans = g(r, 'trans');
         if (!phrase || !trans) reason = 'フレーズと意味の両方が必要です';
         else if (!hasBlank(phrase)) reason = '隠す部分を [ ]（または {{ }}）で囲んでください';
-        out.push({ rowNo, ok: !reason, reason, item: { kind: 'colloc', phrase, trans, example: cell(r, 3), head: cell(r, 4), memo: cell(r, 5) } });
+        item = { kind: 'colloc', phrase, trans, example: g(r, 'example'), head: fixBool(g(r, 'head')), memo: g(r, 'memo') };
+      } else if (L.kind === 'pair') {
+        const phrase = toPhrase(g(r, 'phrase')), ptrans = g(r, 'trans');
+        if (!phrase || !ptrans) reason = 'コロケーションと意味の両方が必要です';
+        else if (!hasBlank(phrase)) reason = '隠す部分を [ ]（または {{ }}）で囲んでください';
+        item = { kind: 'pair', word: fixBool(g(r, 'head')), trans: g(r, 'headTrans'), phrase, ptrans, example: g(r, 'example'), memo: g(r, 'memo') };
       } else {
-        const word = cell(r, 1), trans = cell(r, 2);
-        const reason = (!word || !trans) ? '単語と意味の両方が必要です' : '';
-        out.push({ rowNo, ok: !reason, reason, item: { kind: 'word', word, trans, memo: cell(r, 3) } });
+        const word = fixBool(g(r, 'word')), trans = g(r, 'trans');
+        if (!word || !trans) reason = '単語と意味の両方が必要です';
+        item = { kind: 'word', word, trans, memo: g(r, 'memo') };
+      }
+      out.push({ rowNo, ok: !reason, reason, item });
+    });
+    return { kind: L.kind, label: LABEL[L.kind], auto: L.header ? 'header' : 'content', skippedHeader, rows: out };
+  }
+
+  /** 読み取れた行 → 追加する項目（deckId・id は呼び出し側が付ける）。
+      すでに単語帳にある項目・この表の中の同じ項目（種類・見出し・意味が同じ）は入れない。
+      pair の行は、コロケーションと、その見出し語の単語の2つになる（同じ見出し語・意味の単語は1つにまとめる）。 */
+  const itemKey = it => [kindOf(it)[0], norm(mainText(it)), norm(it.trans)].join('\u0001');
+  function buildImportItems(parsedRows, existing) {
+    const seen = new Set((existing || []).map(itemKey));
+    const items = [], n = { word: 0, colloc: 0, term: 0, duplicate: 0 };
+    const add = (kind, f) => {
+      const it = Object.assign({ kind }, f);
+      const k = itemKey(it);
+      if (seen.has(k)) { n.duplicate++; return; }
+      seen.add(k); items.push(it); n[kind]++;
+    };
+    parsedRows.filter(r => r.ok).forEach(r => {
+      const x = r.item;
+      if (x.kind === 'pair') {
+        const six = 'example' in x;     // 6列の形（元の単語・単語の意味）はメモがコロケーションの分。旧い1行の形はメモが単語の分
+        if (x.word && x.trans) add('word', { word: x.word, trans: x.trans, memo: six ? '' : x.memo });
+        if (x.phrase) { const f = { phrase: x.phrase, trans: x.ptrans, head: x.word }; if (x.example) f.example = x.example; if (six && x.memo) f.memo = x.memo; add('colloc', f); }
+      } else {
+        const f = {}; Object.keys(x).forEach(k => { if (k !== 'kind' && x[k] !== '' && x[k] != null) f[k] = x[k]; });
+        add(x.kind, f);
       }
     });
-    return { kind, skippedHeader, rows: out };
+    return { items, counts: n };
   }
 
   const api = {
@@ -358,7 +449,7 @@
     get SCHEMA() { return _schema; },
     cleanDeck, cleanItem, cleanSettings, cleanJourney, repairDuplicateIds,
     buildBackup, detectFormat, parseBackup, planImport,
-    parseCsv, parseTable,
+    parseCsv, parseTable, buildImportItems,
     /* テスト専用: 版と変換の一覧を差し替える。元に戻す関数を返す */
     _setSchemaForTest(schema, migrations) { const o = [_schema, _migrations]; _schema = schema; _migrations = migrations; return () => { _schema = o[0]; _migrations = o[1]; }; },
   };

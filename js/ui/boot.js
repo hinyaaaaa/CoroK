@@ -34,6 +34,7 @@ async function setupServiceWorker() {
 })();
 
 mountStaticIcons();
+mountTableGuides();
 if (CK.Speech) CK.Speech.init();
 renderAll();
 ensureAmbientScenery('home');

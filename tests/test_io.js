@@ -141,5 +141,50 @@ ok(plan.summary.items.new === 2 && plan.summary.items.duplicate === 1, '同じ�
 const cs = IO.cleanSettings({ dim: 0.9, soundOn: true, wrongHold: false, sessionSize: 99, newCardsPerDay: 99, reviewMax: 9, retention: 0.8, leechLimit: 3, other: 1 });
 ok(cs && !['dim', 'soundOn', 'wrongHold', 'sessionSize', 'newCardsPerDay', 'reviewMax', 'retention', 'leechLimit'].some(k => k in cs), '古い設定値（学習量・暗さ・音・次へ進む方法）は読み捨てる', cs);
 ok(!('toTable' in IO) && !('toCsv' in IO) && !('tablesForExport' in IO), '表で書き出す部品は無い');
+// 8. 表の種類の自動判別（v1.18.0）: 見出しの言葉と列の中身から決める。列の順序・No 列の有無は問わない
+const T = rows => IO.parseTable(rows);
+const items = rows => IO.buildImportItems(T(rows).rows, []);
+{
+  // 修正版コロケーション（No, コロケーション, 意味, 例文, 元の単語）→ コロケーション
+  const c = T([['No', 'コロケーション', '意味', '例文', '元の単語'], ['1', '{{create}} new ways of living', '新しい生き方を生み出す', 'Technological change will create new ways of living.', 'create'], ['2', 'be {{concerned}} about', '…を心配している', 'We are concerned.', 'concerned']]);
+  ok(c.kind === 'colloc' && c.auto === 'header' && c.skippedHeader && c.rows.every(r => r.ok) && c.rows[0].item.head === 'create' && c.rows[0].item.example.startsWith('Technological'), '見出し「コロケーション」の表はコロケーションと判別（例文・元の単語も読む）', c.kind);
+  // 分割済み単語リスト（日本語, 英語。No 列なし・日本語が先）→ 単語の一義一答
+  const w = T([['日本語', '英語'], ['を創り出す', 'create'], ['を引き起こす', 'create'], ['増加する（⇔   decrease ⇒ 223）', 'increase']]);
+  ok(w.kind === 'word' && w.auto === 'header' && w.rows.length === 3 && w.rows[0].item.word === 'create' && w.rows[0].item.trans === 'を創り出す', '「日本語, 英語」の表は、英語を単語・日本語を意味として読む', w.rows[0].item);
+  ok(w.rows[2].item.trans === '増加する（⇔ decrease ⇒ 223）', '連続する空白は1つにする（PDF 由来の「⇔   decrease」）', w.rows[2].item.trans);
+  const wi = IO.buildImportItems(w.rows, []);
+  ok(wi.counts.word === 3 && wi.counts.duplicate === 0, '同じ単語の別の意味は、重複ではなく別の項目（一義一答）', wi.counts);
+  const again = IO.buildImportItems(w.rows, wi.items);
+  ok(again.counts.word === 0 && again.counts.duplicate === 3, 'もう一度取り込んでも増えない', again.counts);
+  // 見出しなしでも、中身（英字の列がどちらか）から読む
+  ok(eq(T([['を創り出す', 'create'], ['を所有している', 'own']]).rows[0].item, { kind: 'word', word: 'create', trans: 'を創り出す', memo: '' }), '見出しなし・日本語が先でも、英字の列を単語にする');
+  ok(eq(T([['create', 'を創り出す'], ['own', 'を所有している']]).rows[0].item, { kind: 'word', word: 'create', trans: 'を創り出す', memo: '' }), '見出しなし・英語が先は、そのまま');
+  // 6列（No, コロケーション, 意味, 例文, 元の単語, 単語の意味）→ コロケーションと単語の両方
+  const six = [['No', 'コロケーション', '意味', '例文', '元の単語', '単語の意味'],
+    ['1', '{{create}} new ways', '新しい生き方を生み出す', 'It will create new ways.', 'create', 'を創り出す'],
+    ['2', '{{create}} a problem', '問題を起こす', 'It may create a problem.', 'create', 'を創り出す'],
+    ['3', '{{false}} information', '誤った情報', 'False information.', 'FALSE', '間違った']];
+  const p6 = T(six), i6 = IO.buildImportItems(p6.rows, []);
+  ok(p6.kind === 'pair' && p6.auto === 'header' && p6.rows.every(r => r.ok), '6列の表はコロケーション＋単語と判別', p6.kind);
+  ok(i6.counts.colloc === 3 && i6.counts.word === 2 && i6.counts.duplicate === 1, '同じ見出し語・意味の単語は1つにまとめる', i6.counts);
+  ok(i6.items.some(x => x.kind === 'word' && x.word === 'false' && x.trans === '間違った'), 'Excel が変えた FALSE は false に戻す', i6.items.filter(x => x.kind === 'word'));
+  const c1 = i6.items.find(x => x.kind === 'colloc');
+  ok(c1.head === 'create' && c1.trans === '新しい生き方を生み出す' && c1.example === 'It will create new ways.', 'コロケーションの見出し語・例文を持つ', c1);
+  const p6n = T(six.slice(1));
+  ok(p6n.kind === 'pair' && p6n.auto === 'content' && IO.buildImportItems(p6n.rows, []).counts.word === 2, '見出しなしの6列も、中身から判別する', p6n.kind);
+  // 世界史・古文など
+  const h = T([['No', '用語', '説明'], ['1', 'ポツダム宣言', '1945年、日本に無条件降伏を求めた共同宣言']]);
+  ok(h.kind === 'term' && h.rows[0].ok, '世界史の用語（用語・説明）は用語として読む');
+  const k = T([['古語', '現代語訳'], ['いと', 'とても'], ['あはれなり', 'しみじみとした趣がある']]);
+  ok(k.kind === 'word' && k.rows[0].item.word === 'いと' && k.rows[0].item.trans === 'とても', '古文の「古語・現代語訳」は単語の一義一答として読む');
+  ok(T([['人名', '内容'], ['織田信長', '桶狭間の戦いで今川義元を破った']]).kind === 'term', '「人名・内容」も用語として読む');
+  // 列の順序・No 列
+  ok(eq(T([['意味', '単語', 'No'], ['を信じる', 'believe', '1']]).rows[0].item, { kind: 'word', word: 'believe', trans: 'を信じる', memo: '' }), '見出しの言葉で列を決める（順序が違っても読める）');
+  // 旧い形は、これまでどおり
+  ok(T([['No', '単語', '意味', 'メモ'], ['1', 'believe', 'を信じる', '']]).kind === 'word', '旧い単語の表（No・単語・意味・メモ）はそのまま単語');
+  const lp = IO.buildImportItems(T([['feed', '食べ物を与える', 'I [am fed up] with you', '私は[うんざり]している']]).rows, []);
+  ok(lp.counts.word === 1 && lp.counts.colloc === 1, '旧い1行形式（単語・意味・フレーズ・訳）は単語とコロケーションの両方');
+  ok(T([]).rows.length === 0 && T([[], ['', '']]).rows.length === 0, '空の表でも落ちない');
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

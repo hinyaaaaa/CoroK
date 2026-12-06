@@ -248,12 +248,20 @@ function renderImportSheet(index) {
   });
   if (hidden) html.push(`<tr class="more"><th scope="row">…</th><td colspan="7">ほか ${hidden} 行（画面には先頭 ${IMPORT_SHOW_MAX} 行まで表示。取り込みは全行が対象です）</td></tr>`);
   tbody.innerHTML = html.join('');
-  const valid = parsed.rows.filter(r => r.ok).length, invalid = parsed.rows.length - valid;
+  const invalid = parsed.rows.filter(r => !r.ok).length;
   const firstBad = parsed.rows.find(r => !r.ok);
-  const nWords = valid ? parsed.rows.filter(r => r.ok && (parsed.kind !== 'pair' || r.item.kind === 'pair')).length : 0;
-  const nPhr = parsed.kind === 'pair' ? parsed.rows.filter(r => r.ok && r.item.phrase).length : 0;
-  const summary = parsed.kind === 'pair' ? `単語 ${nWords}・コロケーション ${nPhr}` : parsed.kind === 'colloc' ? `コロケーション ${valid}` : parsed.kind === 'term' ? `用語 ${valid}` : `単語 ${valid}`;
-  document.getElementById('preview-count').textContent = `${summary} を追加できます` + (invalid ? `／${invalid} 行は追加できません（${firstBad.reason}）` : '');
+  // 取り込まれる数は、すでに単語帳にあるもの・表の中の同じものを除いて数える（押したときの結果と同じ）
+  const plan = CK.IO.buildImportItems(parsed.rows, wordsDeckId != null ? loadWords().filter(w => w.deckId === wordsDeckId) : []);
+  const n = plan.counts;
+  const parts = [];
+  if (n.word) parts.push(`単語 ${n.word}`);
+  if (n.colloc) parts.push(`コロケーション ${n.colloc}`);
+  if (n.term) parts.push(`用語 ${n.term}`);
+  const summary = parts.length ? parts.join('・') : (parsed.kind === 'colloc' ? 'コロケーション 0' : parsed.kind === 'term' ? '用語 0' : '単語 0');
+  document.getElementById('preview-count').textContent = `${summary} を追加できます`
+    + (n.duplicate ? `／重複 ${n.duplicate} 件は除きます` : '')
+    + (invalid ? `／${invalid} 行は追加できません（${firstBad.reason}）` : '')
+    + `（${parsed.label}と${parsed.auto === 'header' ? '見出しから' : '中身から'}判別）`;
 }
 
 function importWords() {
@@ -262,19 +270,28 @@ function importWords() {
   const valid = importData.filter(r => r.ok);
   if (!valid.length) { toast('追加できる項目がありません'); return; }
   const words = loadWords();
-  let nWord = 0, nColl = 0, nOther = 0;
-  valid.forEach(r => {
-    const it = r.item;
-    if (it.kind === 'pair') {
-      words.push(makeItem(deckId, 'word', { word: it.word, trans: it.trans, memo: it.memo })); nWord++;
-      if (it.phrase) { words.push(makeItem(deckId, 'colloc', { phrase: it.phrase, trans: it.ptrans, head: it.word })); nColl++; }
-    } else { words.push(makeItem(deckId, it.kind, it)); nOther++; }
-  });
+  const plan = CK.IO.buildImportItems(valid, words.filter(w => w.deckId === deckId));   // 同じ項目は入れない（もう一度取り込んでも増えない）
+  if (!plan.items.length) { toast(`追加するものがありません（重複 ${plan.counts.duplicate} 件）`); return; }
+  plan.items.forEach(it => { words.push(makeItem(deckId, it.kind, it)); });
   saveWords(words);
-  toast(importKind === 'pair' ? `単語 ${nWord}・コロケーション ${nColl} を追加しました` : `${valid.length} 件を追加しました`);
+  const n = plan.counts, parts = [];
+  if (n.word) parts.push(`単語 ${n.word}`);
+  if (n.colloc) parts.push(`コロケーション ${n.colloc}`);
+  if (n.term) parts.push(`用語 ${n.term}`);
+  toast(`${parts.join('・')} を追加しました` + (n.duplicate ? `（重複 ${n.duplicate} 件は除く）` : ''));
   clearImport();
   renderAll();
   if (document.getElementById('screen-words').classList.contains('active')) renderWords();
+}
+
+/** 「表の書き方」（押すと開く）を、単語帳の一覧と、単語帳の中の画面に差し込む。1度だけ呼ぶ */
+function mountTableGuides() {
+  const tpl = document.getElementById('tpl-table-guide');
+  if (!tpl) return;
+  ['guide-decks', 'guide-words'].forEach(id => {
+    const slot = document.getElementById(id);
+    if (slot && !slot.firstChild) slot.appendChild(tpl.content.cloneNode(true));
+  });
 }
 
 function clearImport() {

@@ -6,6 +6,12 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 リポジトリ: `hinyaaaaa/CoroK`
 
 
+## v1.18.0 で変わったこと
+- 表（CSV/Excel）の種類は `CK.IO.parseTable`（`js/core/io.js`）が自動で決める。順に: 旧い1行形式（`pairOffset`）→ 見出しの言葉（`headerLayout`。言葉の一覧は `ROLE_WORDS`）→ 列の中身（`guessLayout`）。種類は `word`（一義一答）・`colloc`・`term`・`pair`（コロケーション＋元の単語。6列の形）。**見出しの言葉を足すときは `ROLE_WORDS` に書く**
+- 表 → 項目の変換は `CK.IO.buildImportItems(rows, 単語帳の既存項目)`。画面（`data.js` の `importWords`・プレビューの件数）は、どちらもこれを通す。重複（種類・見出し・意味が同じ）は入れない
+- 「表の書き方」は `index.html` の `<template id="tpl-table-guide">` を `mountTableGuides()`（`data.js`）が単語帳のタブと単語帳の中に差し込む
+- `getDistractors`（`quiz.js`）は、同じ単語の別の意味を誤答にしない
+
 ## v1.16.4 で変わったこと
 - index.html の余分な `</div>` を削除（設定画面が `.app` の外に出て見えなかった）。画面を足すときは `tests/test_layout.py` の一覧に加える。「active が付いた」だけでは表示の確認にならない
 

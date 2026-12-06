@@ -77,7 +77,10 @@ function resumableSession(deckId, modeOverride) {
 
 // 同じ単語帳内の他の単語から、正解と重複しない・長さと文字種が近いダミー選択肢を最大count件集める
 function getDistractors(deckId, excludeId, field, correctVal, count) {
-  const pool = loadWords().filter(w => w.deckId === deckId && CK.SRS.kindOf(w) === 'word' && String(w.id) !== String(excludeId));
+  // 一義一答の表では、同じ単語が別の意味で何行も並ぶ。その単語の別の意味は、誤答の選択肢にしない（それも正解になるため）
+  const self = loadWords().find(w => String(w.id) === String(excludeId));
+  const selfWord = self && self.word ? normalizeKey(self.word) : '';
+  const pool = loadWords().filter(w => w.deckId === deckId && CK.SRS.kindOf(w) === 'word' && String(w.id) !== String(excludeId) && !(selfWord && normalizeKey(w.word || '') === selfWord));
   return CK.Learn.pickSimilar(correctVal, pool.map(w => String(w[field] || '').trim()).filter(Boolean), count);
 }
 
