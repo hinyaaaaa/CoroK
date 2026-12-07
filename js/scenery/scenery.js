@@ -43,7 +43,19 @@
     const c = CELLS[ci];
     const dLat = (c.km * Math.cos(c.bearing * Math.PI / 180)) / 111.32;
     const dLon = (c.km * Math.sin(c.bearing * Math.PI / 180)) / (111.32 * Math.max(0.2, Math.cos(lat0 * Math.PI / 180)));
-    return { idx, anchor: ai, cell: ci, city, code, lat: lat0 + dLat, lon: lon0 + dLon, radius: c.radius };
+    return { idx, anchor: ai, cell: ci, city, code, country: countryName(code), lat: lat0 + dLat, lon: lon0 + dLon, radius: c.radius };
+  }
+
+  /** 国・地域コード → 日本語の名前（端末の Intl に任せる。使えなければコードのまま）。長い公式名は短くする */
+  const COUNTRY_SHORT = { US: 'アメリカ', MM: 'ミャンマー', GS: 'サウスジョージア島', MP: '北マリアナ諸島', HK: '香港', CK: 'クック諸島', FK: 'フォークランド諸島', PF: 'タヒチ（仏領ポリネシア）' };
+  let _dn = null;
+  function countryName(code) {
+    if (COUNTRY_SHORT[code]) return COUNTRY_SHORT[code];
+    try {
+      if (_dn === null) _dn = (typeof Intl !== 'undefined' && Intl.DisplayNames) ? new Intl.DisplayNames(['ja'], { type: 'region' }) : false;
+      const n = _dn ? _dn.of(code) : '';
+      return n ? String(n).replace(/\s*[（(].*[）)]\s*$/, '') : String(code || '');
+    } catch (e) { return String(code || ''); }
   }
 
   /* ---------- localStorage 小物 ---------- */
@@ -69,6 +81,19 @@
     const r = ls.list(KEY_RECENT);
     r.push(idx);
     ls.set(KEY_RECENT, r.slice(-60));
+  }
+  /* 訪れた場所の記録（地球儀のピン）。旅の手帳は新しい300件までだが、これは削らない（1か所につき数字2つ）。{ 地点の番号: 最初に着いた時刻 } */
+  const KEY_VISITED = 'cr_visited';
+  function addVisited(idx, t) {
+    if (!(typeof idx === 'number' && isFinite(idx) && idx >= 0 && idx < PLACE_COUNT)) return;
+    const v = ls.dict(KEY_VISITED);
+    if (!v[idx]) { v[idx] = t || Date.now(); ls.set(KEY_VISITED, v); }
+  }
+  /** 訪れた場所の一覧（古い順）。[{ idx, t, place }] */
+  function visitedList() {
+    const v = ls.dict(KEY_VISITED);
+    return Object.keys(v).map(k => ({ idx: Number(k), t: Number(v[k]) || 0 })).filter(x => x.idx >= 0 && x.idx < PLACE_COUNT)
+      .sort((a, b) => a.t - b.t).map(x => Object.assign(x, { place: place(x.idx) }));
   }
 
   /* ---------- 写真の絞り込み ---------- */
@@ -367,7 +392,7 @@
 
   window.CK = window.CK || {};
   window.CK.Scenery = {
-    PLACE_COUNT, place, randomPlaceIdx, markVisited, show,
+    PLACE_COUNT, CELLS_PER, ANCHOR_COUNT: ANCHORS.length, place, countryName, randomPlaceIdx, markVisited, addVisited, visitedList, show,
     prefetchPack, clearOffline, offlineCount, maxPool: MAX_POOL, OFFLINE_TARGET: MAX_POOL, preload, thumb, gradientFor,
     _test: { acceptPage, CELLS, normTitle, categoriesOf, LAND_OK, LAND_NG },
   };

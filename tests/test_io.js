@@ -140,7 +140,27 @@ ok(plan.summary.items.new === 2 && plan.summary.items.duplicate === 1, '同じ�
 // 7. 設定（v1.16.0: 選べるものを無くした。古い値は読み捨てる）
 const cs = IO.cleanSettings({ dim: 0.9, soundOn: true, wrongHold: false, sessionSize: 99, newCardsPerDay: 99, reviewMax: 9, retention: 0.8, leechLimit: 3, other: 1 });
 ok(cs && !['dim', 'soundOn', 'wrongHold', 'sessionSize', 'newCardsPerDay', 'reviewMax', 'retention', 'leechLimit'].some(k => k in cs), '古い設定値（学習量・暗さ・音・次へ進む方法）は読み捨てる', cs);
-ok(!('toTable' in IO) && !('toCsv' in IO) && !('tablesForExport' in IO), '表で書き出す部品は無い');
+ok('exportTable' in IO && 'toCsv' in IO, '表で書き出す部品がある（v2.0.0）');
+
+// 9. 区切り・文字コードの自動判別と、書き出し→取り込みの往復（v2.0.0）
+ok(IO.detectDelimiter('a\tb\tc\n1\t2\t3') === '\t', 'タブ区切りを判別する');
+ok(IO.detectDelimiter('a;b;c\n1;2;3') === ';', 'セミコロン区切りを判別する');
+ok(IO.detectDelimiter('a,b\n"x,y",z') === ',', '引用符の中のカンマは数えない');
+ok(IO.detectDelimiter('hello') === ',', '区切りが無ければカンマ');
+ok(IO.decodeText(Buffer.from([0x92, 0x50, 0x8c, 0xea, 0x2c, 0x82, 0xa2])).encoding === 'Shift_JIS', 'Shift_JIS の CSV を判別して読む');
+ok(IO.decodeText(Buffer.from('単語,意味', 'utf8')).text === '単語,意味', 'UTF-8 はそのまま読む');
+ok(IO.decodeText(Buffer.from('\uFEFF単語', 'utf8')).text === '単語', 'BOM は取り除く');
+{
+  const items = [{ kind: 'colloc', phrase: 'take {{care}} of', trans: '世話をする', example: 'Take care of him.', head: 'care' }, { kind: 'word', word: '=evil', trans: '悪', memo: 'm' }, { kind: 'term', term: '源頼朝', trans: '鎌倉幕府を開いた' }];
+  const back = k => IO.parseTable(IO.parseCsv(IO.toCsv(IO.exportTable(items, k), { bom: true })));
+  const c = back('colloc'); ok(c.kind === 'colloc' && c.rows[0].ok && c.rows[0].item.phrase === 'take {{care}} of' && c.rows[0].item.head === 'care', 'コロケーションを書き出して、そのまま取り込める');
+  const w = back('word'); ok(w.kind === 'word' && w.rows[0].item.word === '=evil', '数式に見える語（=evil）は、書き出しで守られ、取り込みで元に戻る');
+  ok(IO.toCsv(IO.exportTable(items, 'word')).indexOf("'=evil") >= 0, '先頭が = の文字には、表計算ソフトで数式にならない印が付く');
+  const t = back('term'); ok(t.kind === 'term' && t.rows[0].ok, '用語を書き出して、そのまま取り込める');
+  ok(IO.parseCsv(IO.toCsv([['a\tb', 'c']], { delim: '\t' }), '\t')[0][0] === 'a\tb', 'タブ区切りでも、値の中のタブは守られる');
+  ok(IO.parseTable([['源頼朝', '鎌倉幕府']], { kind: 'term' }).kind === 'term', '種類を手で決められる');
+  const sw = IO.parseTable([['りんご', 'apple']], { kind: 'word', swap: true }); ok(sw.rows[0].item.word === 'apple', '見出しと意味の列を入れ替えられる');
+}
 // 8. 表の種類の自動判別（v1.18.0）: 見出しの言葉と列の中身から決める。列の順序・No 列の有無は問わない
 const T = rows => IO.parseTable(rows);
 const items = rows => IO.buildImportItems(T(rows).rows, []);

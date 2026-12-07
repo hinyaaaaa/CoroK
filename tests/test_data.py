@@ -120,7 +120,7 @@ with sync_playwright() as p:
     ok(pg.query_selector('#export-deck-select') is None and not pg.evaluate("typeof exportTable === 'function'"), '「表で書き出す」は無い')
     ok(pg.inner_text('#screen-decks .page-title') == '単語帳' and pg.query_selector('#screen-decks #restore-file') is None, '単語帳の画面には、バックアップの部品は無い')
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
-    ok(pg.query_selector('#screen-settings #restore-file') is not None and 'バックアップを書きだす' in pg.inner_text('#screen-settings') and 'JSONファイルから読み込む' in pg.inner_text('#screen-settings'), 'バックアップ（書きだす・読み込む）は設定の画面にある')
+    ok(pg.query_selector('#screen-settings #restore-file') is not None and 'バックアップを書き出す' in pg.inner_text('#screen-settings') and 'JSONファイルから読み込む' in pg.inner_text('#screen-settings'), 'バックアップ（書き出す・読み込む）は設定の画面にある')
 
     # 8. CSV と Excel を取り込みで読む（Excel の部品は、Excel を選んだときだけ読み込む）
     first = back['decks'][0]

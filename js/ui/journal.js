@@ -15,6 +15,7 @@ function journalDots(e) {
 }
 function renderJournal(more) {
   const list = document.getElementById('journal-list'); if (!list) return;
+  if (!more && CK.Globe) CK.Globe.render();   // 訪れた場所の地球儀
   if (!more) journalShown = 30;
   const all = (LS.get(LS_JOURNAL) || []).slice().reverse();
   const t = loadToday(), streak = currentStreak();
@@ -33,7 +34,7 @@ function renderJournal(more) {
     const d = new Date(e.t), m = d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
     if (m !== month) { month = m; html += `<h2 class="jr-month">${m}</h2>`; }
     html += `<article class="jr-entry${i % 2 ? ' alt' : ''}" style="--i:${Math.min(i, 9)}"><div class="jr-frame"><div class="jr-photo" data-idx="${Number(e.idx)}" style="background-image:${CK.Scenery.gradientFor(e.city || '')}"></div></div>`
-      + `<div class="jr-main"><div class="jr-city">${cityHtml(e.city)}</div>`
+      + `<div class="jr-main"><div class="jr-city" data-hold="place" data-idx="${Number(e.idx)}">${cityHtml(e.city)}</div>`
       + `<div class="jr-meta">${fmtMD(e.t)}${multiDeck && e.deck ? `　${esc(e.deck)}` : ''}</div>${journalDots(e)}</div>`
       + sealHtml(e.city || '', { size: 72 }) + `</article>`;
   });

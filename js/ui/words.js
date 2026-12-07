@@ -1,10 +1,12 @@
 /* CoroK — 項目の管理と、追加・編集のシート（js/ui/words.js） */
 
 let wordsDeckId = null, editingWordId = null, editKind = 'word', wordsFilter = 'all', wordsShown = 100;
+let wordsSel = null;        // 選択中の項目の id（Set）。null のときは通常の表示
+let wordsListNow = [];      // いま絞り込みに合っている項目（「すべて選ぶ」の対象）
 const WORDS_PAGE = 100;
 
 function openWords(deckId) {
-  wordsDeckId = deckId; wordsFilter = 'all'; wordsShown = WORDS_PAGE;
+  wordsDeckId = deckId; wordsFilter = 'all'; wordsShown = WORDS_PAGE; wordsSel = null;
   document.getElementById('word-search').value = '';
   showScreen('words');
 }
@@ -22,6 +24,7 @@ function itemStatus(w, now) {
 }
 
 function renderWords() {
+  if (document.body.dataset.screen !== 'words') return;   // 出題中の編集などで、一覧の画面でないときは何もしない
   const deck = loadDecks().find(d => d.id === wordsDeckId);
   if (!deck) { showScreen('home'); return; }
   const now = Date.now();
@@ -37,6 +40,8 @@ function renderWords() {
   const hay = w => (w.kind === 'colloc' ? [w.phrase, w.trans, w.example, w.head, w.memo] : w.kind === 'term' ? [w.term, w.trans, w.memo] : [w.word, w.trans, w.memo]).filter(Boolean).join(' ');
   const pass = w => wordsFilter === 'all' || CK.SRS.kindOf(w) === wordsFilter || st.get(w).key === wordsFilter;
   const list = all.filter(w => pass(w) && (!q || normalizeKey(hay(w)).includes(q)));
+  wordsListNow = list;
+  if (wordsSel) { const ids = new Set(all.map(w => String(w.id))); [...wordsSel].forEach(i => { if (!ids.has(i)) wordsSel.delete(i); }); }   // 消えた項目は選択から外す
   document.getElementById('words-title').textContent = deck.name;
   document.getElementById('words-count').textContent = (q || wordsFilter !== 'all') ? `${list.length} / ${all.length} 項目` : `${all.length} 項目`;
 
@@ -48,13 +53,52 @@ function renderWords() {
     // 行に出す状態は「いま手を付けるべきもの」だけ（復習待ち・保留中）。「未学習」「次回◯日後」は、編集の画面を開けば足りる
     const state = s.key === 'due' ? '<span class="wr-state due">復習待ち</span>' : s.key === 'held' ? '<span class="wr-state held">保留中</span>' : '';
     const id = esc(w.id);
-    return `<div class="word-row${w.held ? ' held' : ''}" role="button" tabindex="0" data-id="${id}" onclick="openWordModal(this.dataset.id)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openWordModal(this.dataset.id)}">`
+    const picked = wordsSel && wordsSel.has(String(w.id));
+    return `<div class="word-row${w.held ? ' held' : ''}${picked ? ' picked' : ''}" role="${wordsSel ? 'checkbox' : 'button'}"${wordsSel ? ` aria-checked="${!!picked}"` : ''} tabindex="0" data-id="${id}"${wordsSel ? '' : ` data-hold="lookup" data-item="${id}"`} onclick="rowTap(this.dataset.id)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();rowTap(this.dataset.id)}">`
+      + (wordsSel ? `<span class="wr-check${picked ? ' on' : ''}" aria-hidden="true">${picked ? ICON.check(14, 3) : ''}</span>` : '')
       + `<div class="wr-main"><div class="wr-word ${isC || isLatin(isT ? CK.Term.parse(w.term).main : w.word) ? 'lat' : 'ja'}">${title}${bad}</div><div class="wr-trans">${markBrackets(w.trans)}</div></div>${state}`
-      + (w.held ? `<button class="btn ghost sm" data-id="${id}" onclick="event.stopPropagation();releaseHeld(this.dataset.id)">戻す</button>` : '') + `</div>`;
+      + (w.held && !wordsSel ? `<button class="btn ghost sm" data-id="${id}" onclick="event.stopPropagation();releaseHeld(this.dataset.id)">戻す</button>` : '') + `</div>`;
   }).join('');
   const more = list.length > wordsShown ? `<button class="btn jr-more" onclick="moreWords()">さらに表示（残り ${list.length - wordsShown} 件）</button>` : '';
+  renderSelBar();
   document.getElementById('word-list').innerHTML = list.length ? rows + more
     : `<div class="empty">${ICON.note(40, 1.5)}<p>${all.length ? '見つかりませんでした' : 'まだ項目がありません'}</p>${all.length ? '' : '<small>右上の「CSVから追加」か、「追加」で増やせます。</small>'}</div>`;
+}
+/* ---- 選んで、まとめて削除 ---- */
+function rowTap(id) { if (wordsSel) toggleSel(id); else openWordModal(id); }
+function setSelectMode(on) { wordsSel = on ? new Set() : null; renderWords(); }
+function toggleSel(id) {
+  const k = String(id);
+  if (wordsSel.has(k)) wordsSel.delete(k); else wordsSel.add(k);
+  renderWords();
+}
+/** 絞り込みに合っている項目を、表示していない分も含めて全部選ぶ。全部選んであれば、全部外す */
+function selectAllWords() {
+  const ids = wordsListNow.map(w => String(w.id));
+  if (ids.length && ids.every(i => wordsSel.has(i))) ids.forEach(i => wordsSel.delete(i)); else ids.forEach(i => wordsSel.add(i));
+  renderWords();
+}
+function renderSelBar() {
+  const bar = document.getElementById('sel-bar'), btn = document.getElementById('sel-toggle');
+  if (btn) btn.textContent = wordsSel ? '完了' : '選ぶ';
+  if (!bar) return;
+  bar.hidden = !wordsSel;
+  document.body.classList.toggle('selecting', !!wordsSel);
+  if (!wordsSel) return;
+  const n = wordsSel.size, allOn = wordsListNow.length > 0 && wordsListNow.every(w => wordsSel.has(String(w.id)));
+  document.getElementById('sel-all').textContent = allOn ? 'すべて外す' : `すべて選ぶ（${wordsListNow.length}）`;
+  const del = document.getElementById('sel-del');
+  del.textContent = n ? `${n}件を削除` : '削除する項目を選んでください'; del.disabled = !n;
+}
+function deleteSelected() {
+  if (!wordsSel || !wordsSel.size) return;
+  const ids = new Set(wordsSel), n = ids.size;
+  confirm(`${n}件の項目を削除しますか？`, 'この操作は取り消せません', () => {
+    saveWords(loadWords().filter(x => !(x.deckId === wordsDeckId && ids.has(String(x.id)))));
+    wordsSel = new Set();
+    renderWords();
+    toast(`${n}件を削除しました`);
+  });
 }
 function releaseHeld(id) {
   const words = loadWords();
@@ -93,7 +137,7 @@ function openWordModal(id) {
   // 編集では種類を変えない（学習の記録が種類ごとに分かれているため）
   document.getElementById('edit-kind').style.display = w ? 'none' : '';
   document.getElementById('save-more-btn').style.display = w ? 'none' : '';
-  document.getElementById('word-delete-btn').style.display = w ? '' : 'none';
+  document.getElementById('word-delete-btn').style.display = w && document.body.dataset.screen !== 'quiz' ? '' : 'none';   // 出題中は削除させない（問題が消えるため）
   setEditKind(w ? w.kind : (editKind || 'word'));
   document.getElementById('opt-more').open = !!(w && (w.memo || w.example || w.head));   // 入っているものがあれば、開いて見せる
   openModal('modal-word');

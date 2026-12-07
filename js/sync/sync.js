@@ -18,7 +18,9 @@
   // v1.16.0: Temper と自動で連携する。Temper の公開フォルダにある sync-config.json（Firebase の Web 設定。公開してよい値で、守っているのは firestore.rules）を、
   // 同じサイトの中だけから読む。iPhone のホーム画面アプリは、アプリごとに保存領域が分かれていて、Temper が追加済みかどうかは外から調べられないため、この方法にした
   const LINKED_KEY = 'corok-sync-linked';
-  const LINK_URL = '../Temper/sync-config.json';
+  // v2.0.0: Temper のフォルダに加えて、CoroK 自身のフォルダの sync-config.json も探す（Temper 側に置けないときの代わり）
+const LINK_URLS = ['../Temper/sync-config.json', './sync-config.json'];
+  const LAST_KEY = 'corok-daily-last';   // Temper へ最後に送れた記録（設定の画面で、共有できているかを確かめられるように）
 
   let engine = null;
   let dailyWriter = null;   // cr_daily を書く関数（ログイン中だけ）
@@ -84,16 +86,20 @@
   async function discoverLinkedConfig() {
     const local = consistent(readConfig(TEMPER_CONFIG_KEY));
     if (local) return local;
-    try {
-      if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return null;   // https のみ（手元の確認用に localhost も）
-      const url = new URL(LINK_URL, location.href);
-      if (url.origin !== location.origin) return null;
-      const res = await fetch(url.href, { cache: 'no-store', credentials: 'omit' });
-      if (!res.ok || !/json/i.test(res.headers.get('content-type') || '')) return null;
-      const text = await res.text();
-      if (text.length > 4096) return null;
-      return consistent(validateConfig(JSON.parse(text)));
-    } catch (e) { return null; }
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return null;   // https のみ（手元の確認用に localhost も）
+    for (const link of LINK_URLS) {
+      try {
+        const url = new URL(link, location.href);
+        if (url.origin !== location.origin) continue;
+        const res = await fetch(url.href, { cache: 'no-store', credentials: 'omit' });
+        if (!res.ok || !/json/i.test(res.headers.get('content-type') || '')) continue;
+        const text = await res.text();
+        if (text.length > 4096) continue;
+        const c = consistent(validateConfig(JSON.parse(text)));
+        if (c) return c;
+      } catch (e) { /* 次の候補へ */ }
+    }
+    return null;
   }
 
   /* ---------- 状態表示 ---------- */
@@ -210,10 +216,10 @@
     location.reload();
   }
   async function auth(kind) {
-    if (!fb) { toast('まだ接続できていません。少し待ってからもう一度お試しください'); return; }
+    if (!fb) { toast('まだ接続できていません。少し待ってからやり直してください'); return; }
     const email = (document.getElementById('sync-email') || {}).value.trim();
     const pw = (document.getElementById('sync-pw') || {}).value || '';
-    if (!email || pw.length < 6) { toast('メールアドレスと6文字以上のパスワードを入れてください'); return; }
+    if (!email || pw.length < 6) { toast('メールアドレスと、6文字以上のパスワードを入力してください'); return; }
     try {
       try { localStorage.setItem(EMAIL_KEY, email); } catch (e) { /* 覚えられなくても続ける */ }
       if (kind === 'up') await fb.signUp(email, pw); else await fb.signIn(email, pw);
@@ -246,19 +252,19 @@
     if (el) el.textContent = text || '';
   }
   async function syncNow() {
-    if (!engine || !engine.ready) { toast('同期の準備中です。少し待ってからもう一度お試しください'); return; }
+    if (!engine || !engine.ready) { toast('同期の準備中です。少し待ってからやり直してください'); return; }
     if (busy) return;
     busy = true;
     try {
       const n = engine.flush().length;
       const r = await engine.idle();
-      if (r.failed || engine.pendingFailed) toast('送れなかった分があります（' + engine.pendingFailed + ' 件）。自動でやり直します');
+      if (r.failed || engine.pendingFailed) toast('送れなかった記録があります（' + engine.pendingFailed + ' 件）。自動でやり直します');
       else toast(n ? n + ' 件を送信しました' : '送るものはありません（最新です）');
     } finally { busy = false; }
   }
   /** クラウドの全件を読み、端末と突き合わせて、不足を双方向に補う */
   async function verify() {
-    if (!engine || !engine.ready) { toast('同期の準備中です。少し待ってからもう一度お試しください'); return; }
+    if (!engine || !engine.ready) { toast('同期の準備中です。少し待ってからやり直してください'); return; }
     if (busy) return;
     busy = true;
     setVerify('照合中…（クラウドの全件を読み込みます）');
@@ -292,8 +298,15 @@
     }
     if (user) {
       const on = shareOn();
+      let last = null; try { last = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch (e) { last = null; }
+      const pend = Object.keys(readPending()).length;
+      const hm = (t) => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+      const sendLine = !on ? '共有をオフにしています'
+        : last && last.at ? '最後に送った記録: ' + hm(last.at) + '（今日の残り ' + Math.round(last.minutesLeft || 0) + ' 分）' + (pend ? '／送れていない記録 ' + pend + ' 件' : '')
+        : pend ? '送れていない記録が ' + pend + ' 件あります（通信が戻ると送ります）' : 'まだ送っていません（今日の学習を終えると送ります）';
       el.innerHTML = head
         + `<div class="row"><span class="row-l" id="sync-share-l">Temperと共有する</span><button type="button" class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="sync-share-l" onclick="CK.Sync.toggleShare()"><span class="switch-knob"></span></button></div>`
+        + '<p class="row-note">' + esc(sendLine) + '<br>ホーム画面に追加したアプリは、Temper と CoroK で別々にログインします（同じメールアドレスとパスワード）。</p>'
         + '<div class="row actions"><button class="link quiet" onclick="CK.Sync.signOut()">ログアウト</button><button class="link danger" onclick="CK.Sync.clearConfig()">同期の停止</button></div>';
       return;
     }
@@ -315,7 +328,7 @@
     const p = readPending();
     for (const date of Object.keys(p)) {
       if (!okRec(p[date])) { delete p[date]; continue; }
-      try { await dailyWriter(p[date]); delete p[date]; } catch (e) { break; }
+      try { await dailyWriter(p[date]); try { localStorage.setItem(LAST_KEY, JSON.stringify({ at: Date.now(), date, minutesLeft: p[date].minutesLeft, studied: p[date].studied })); } catch (e2) { /* 記録できなくても続ける */ } delete p[date]; } catch (e) { break; }
     }
     writePending(p);
   }

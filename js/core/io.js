@@ -267,8 +267,38 @@
   const KIND_LABEL = { word: '単語', colloc: 'コロケーション', term: '用語' };
   const str = v => (v == null ? '' : String(v));
 
-  function parseCsv(text) {
+  /** 区切り文字の判別（v2.0.0）: カンマ・タブ・セミコロンのうち、引用符の外で、先頭の行ごとの数がいちばん揃っているもの。
+      Excel からの貼り付けはタブ、欧州の Excel はセミコロン。揃いが同じなら、カンマ→タブ→セミコロンの順 */
+  function detectDelimiter(text) {
+    const lines = String(text).replace(/^\uFEFF/, '').split(/\r\n|\n|\r/).filter(l => l.trim() !== '').slice(0, 30);
+    let best = ',', bestScore = -1;
+    [',', '\t', ';'].forEach(d => {
+      const counts = lines.map(l => { let q = false, n = 0; for (const c of l) { if (c === '"') q = !q; else if (c === d && !q) n++; } return n; });
+      const withAny = counts.filter(n => n > 0);
+      if (!withAny.length) return;
+      const mode = withAny.sort((a, b) => a - b)[Math.floor(withAny.length / 2)];
+      const same = counts.filter(n => n === mode).length;
+      const score = same * 1000 + Math.min(mode, 20) * (withAny.length > 1 ? 10 : 1);   // 行の揃い方を優先し、列の多さは補助
+      if (score > bestScore) { bestScore = score; best = d; }
+    });
+    return best;
+  }
+  /** バイト列 → 文字列。BOM があればそれに従い、無ければ UTF-8（不正なバイトがあれば Shift_JIS → EUC-JP）で読む。
+      日本の Excel の「CSV」は Shift_JIS が既定なので、UTF-8 前提では文字化けする。戻り値: { text, encoding } */
+  function decodeText(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const dec = (label, fatal) => { try { return new TextDecoder(label, { fatal: !!fatal }).decode(u8); } catch (e) { return null; } };
+    if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) return { text: dec('utf-8').replace(/^\uFEFF/, ''), encoding: 'UTF-8' };
+    if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) return { text: dec('utf-16le'), encoding: 'UTF-16' };
+    if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) return { text: dec('utf-16be'), encoding: 'UTF-16' };
+    let t = dec('utf-8', true); if (t != null) return { text: t, encoding: 'UTF-8' };
+    t = dec('shift_jis', true); if (t != null) return { text: t, encoding: 'Shift_JIS' };
+    t = dec('euc-jp', true); if (t != null) return { text: t, encoding: 'EUC-JP' };
+    return { text: dec('utf-8') || '', encoding: 'UTF-8（一部読めない文字あり）' };
+  }
+  function parseCsv(text, delim) {
     text = String(text).replace(/^\uFEFF/, '');
+    delim = delim || ',';
     const rows = []; let row = [], cell = '', q = false, i = 0, any = false;
     while (i < text.length) {
       const c = text[i];
@@ -277,7 +307,7 @@
         cell += c; i++; continue;
       }
       if (c === '"') { q = true; any = true; i++; continue; }
-      if (c === ',') { row.push(cell); cell = ''; any = true; i++; continue; }
+      if (c === delim) { row.push(cell); cell = ''; any = true; i++; continue; }
       if (c === '\r' || c === '\n') {
         if (c === '\r' && text[i + 1] === '\n') i++;
         row.push(cell); rows.push(row); row = []; cell = ''; any = false; i++; continue;
@@ -327,7 +357,7 @@
   };
   const ROLE_OF = new Map();
   Object.keys(ROLE_WORDS).forEach(r => ROLE_WORDS[r].forEach(w => ROLE_OF.set(normLabel(w), r)));
-  const squeeze = v => str(v).replace(/[ \t\u3000]{2,}/g, ' ').trim();       // 連続する空白（PDF 由来の「to   do」など）を1つにする。改行は残す
+  const squeeze = v => str(v).replace(/[ \t\u3000]{2,}/g, ' ').trim().replace(/^'(?=[=@])/, '');       // 連続する空白（PDF 由来の「to   do」など）を1つにする。改行は残す
   const fixBool = v => (v === 'TRUE' ? 'true' : v === 'FALSE' ? 'false' : v);  // Excel が false / true を TRUE / FALSE に変えた分を戻す
   const JA = /[\u3040-\u30ff\u3400-\u9fff]/, LAT = /[A-Za-z]/;
   const isJa = t => JA.test(t), isLat = t => LAT.test(t) && !JA.test(t);
@@ -365,9 +395,22 @@
   const LABEL = { word: '単語（一義一答）', colloc: 'コロケーション', term: '用語', pair: '単語＋コロケーション' };
 
   /** 表の行 → 項目の候補。種類（単語／コロケーション／用語／単語＋コロケーション）は、見出しの言葉→列の中身の順で自動判別する */
-  function parseTable(rows) {
+  /** 種類を手で決めたときの、見出しが無い表の列の並び（A列が数字・空欄ばかりなら No 列として飛ばす） */
+  function positionalLayout(rows, kind) {
+    const body = rows.filter(nonEmptyRow);
+    const o = body.length && body.filter(r => /^\d*$/.test(squeeze(r[0]))).length / body.length >= 0.9 ? 1 : 0;
+    const cols = o ? { no: 0 } : {};
+    if (kind === 'colloc') Object.assign(cols, { phrase: o, trans: o + 1, example: o + 2, head: o + 3, memo: o + 4 });
+    else if (kind === 'term') Object.assign(cols, { term: o, trans: o + 1, memo: o + 2 });
+    else Object.assign(cols, { word: o, trans: o + 1, memo: o + 2 });
+    return { kind, cols, main: cols[kind === 'colloc' ? 'phrase' : kind], header: false };
+  }
+  /** opts: { kind: 'auto'|'word'|'colloc'|'term'（既定 auto）, swap: true なら 見出しと意味の列を入れ替える } */
+  function parseTable(rows, opts) {
+    opts = opts || {};
+    const forced = ['word', 'colloc', 'term'].includes(opts.kind) ? opts.kind : null;
     const first = rows.find(nonEmptyRow) || [];
-    const po = pairOffset(rows);
+    const po = forced ? -1 : pairOffset(rows);
     if (po >= 0) {
       const out = []; let skippedHeader = false;
       rows.forEach((r, i) => {
@@ -384,7 +427,16 @@
       return { kind: 'pair', label: LABEL.pair, auto: 'content', skippedHeader, rows: out };
     }
     let L = headerLayout(first), skippedHeader = false;
-    if (L) skippedHeader = true; else L = guessLayout(rows);
+    if (forced && L && L.kind !== forced) L = null;                     // 手で決めた種類と、見出しが指す種類が違うときは、見出しを読まない
+    if (L) skippedHeader = true; else L = forced ? positionalLayout(rows, forced) : guessLayout(rows);
+    if (forced && L.header === false && rows.length) {                  // 見出しの行があれば（読めなくても）、先頭行が見出しのようなときは飛ばす
+      const f = first.map(c => normLabel(c)), looksHeader = f.some(x => ROLE_OF.has(x));
+      if (looksHeader) skippedHeader = true;
+    }
+    if (opts.swap && L.cols.trans != null) {                            // 見出しと意味の列を入れ替える
+      const mainRole = L.kind === 'colloc' || L.kind === 'pair' ? 'phrase' : L.kind;
+      if (L.cols[mainRole] != null) { const t = L.cols[mainRole]; L.cols[mainRole] = L.cols.trans; L.cols.trans = t; L.main = L.cols[mainRole]; }
+    }
     if (!L) return { kind: 'word', label: LABEL.word, auto: 'content', skippedHeader: false, rows: [] };
     const g = (r, role) => (role in L.cols ? squeeze(r[L.cols[role]]) : '');
     const out = [];
@@ -414,7 +466,7 @@
       }
       out.push({ rowNo, ok: !reason, reason, item });
     });
-    return { kind: L.kind, label: LABEL[L.kind], auto: L.header ? 'header' : 'content', skippedHeader, rows: out };
+    return { kind: L.kind, label: LABEL[L.kind], auto: forced ? 'manual' : L.header ? 'header' : 'content', skippedHeader, rows: out };
   }
 
   /** 読み取れた行 → 追加する項目（deckId・id は呼び出し側が付ける）。
@@ -444,12 +496,44 @@
     return { items, counts: n };
   }
 
+  /* ---------- 書き出し（v2.0.0）: 項目 → 表。見出しは取り込みが読める言葉にして、書き出したものをそのまま取り込める ---------- */
+  const EXPORT_KINDS = {
+    word:   { label: '単語',          head: ['単語', '意味', 'メモ'] },
+    colloc: { label: 'コロケーション', head: ['コロケーション', '意味', '例文', '見出し語', 'メモ'] },
+    term:   { label: '用語',          head: ['用語', '説明', 'メモ'] },
+  };
+  /** 表計算ソフトで、先頭の = や @ が数式として実行されないようにする（取り込みで外す） */
+  const safeCell = v => { const t = str(v); return /^[=@]/.test(t) ? "'" + t : t; };
+  /** items: 項目の配列。kind: 'word'|'colloc'|'term'。opts: { progress: 学習の状況の列を付ける, now, status: item → 文字列 }。戻り値: 行の配列（先頭は見出し） */
+  function exportTable(items, kind, opts) {
+    opts = opts || {};
+    const def = EXPORT_KINDS[kind] || EXPORT_KINDS.word;
+    const head = def.head.slice(); if (opts.progress) head.push('状況');
+    const rows = [head];
+    (items || []).filter(it => kindOf(it) === kind).forEach(it => {
+      let r;
+      if (kind === 'colloc') r = [str(it.phrase).replace(/\{\{([^{}]+)\}\}/g, '[$1]'), it.trans, it.example, it.head, it.memo];
+      else if (kind === 'term') r = [it.term, it.trans, it.memo];
+      else r = [it.word, it.trans, it.memo];
+      r = r.map(safeCell);
+      if (opts.progress) r.push(opts.status ? opts.status(it) : '');
+      rows.push(r);
+    });
+    return rows;
+  }
+  /** 行の配列 → CSV の文字列。delim は ',' か '\t'。bom: true なら、Excel が UTF-8 と分かる印を付ける。改行は CRLF */
+  function toCsv(rows, o) {
+    o = o || {}; const d = o.delim || ',';
+    const cell = v => { const t = str(v); return (t.indexOf(d) !== -1 || /["\r\n]/.test(t)) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    return (o.bom ? '\uFEFF' : '') + rows.map(r => r.map(cell).join(d)).join('\r\n') + '\r\n';
+  }
+
   const api = {
     FORMAT, KINDS, KIND_LABEL,
     get SCHEMA() { return _schema; },
     cleanDeck, cleanItem, cleanSettings, cleanJourney, repairDuplicateIds,
     buildBackup, detectFormat, parseBackup, planImport,
-    parseCsv, parseTable, buildImportItems,
+    parseCsv, detectDelimiter, decodeText, parseTable, buildImportItems, exportTable, toCsv, EXPORT_KINDS,
     /* テスト専用: 版と変換の一覧を差し替える。元に戻す関数を返す */
     _setSchemaForTest(schema, migrations) { const o = [_schema, _migrations]; _schema = schema; _migrations = migrations; return () => { _schema = o[0]; _migrations = o[1]; }; },
   };

@@ -40,7 +40,7 @@ async function exportBackup() {
       await writable.write(json);
       await writable.close();
       _backupFileHandle = handle;
-      toast('JSONファイルを保存しました（上書き保存）');
+      toast('バックアップを上書き保存しました');
       return;
     } catch (e) {
       if (e && e.name === 'AbortError') return; // ユーザーがキャンセル
@@ -48,7 +48,7 @@ async function exportBackup() {
     }
   }
   downloadBlob(new Blob([json], { type: 'application/json' }), filename);
-  toast('JSONファイルを書き出しました');
+  toast('バックアップを書き出しました');
 }
 
 /* ---- 取り込み: ファイルを読む → 内容を見せる（プレビュー） → 追加 / 置き換え ---- */
@@ -104,7 +104,7 @@ async function applyImport(mode) {
     try { await snapshotNow(mode === 'replace' ? '置き換えの前' : '追加の前'); }
     catch (e) {
       if (mode === 'replace') { toast('控えを保存できないため、置き換えは中止しました'); return; }
-      toast('控えを保存できませんでしたが、追加だけなので続けます');
+      toast('控えは保存できませんでしたが、追加だけなので続けます');
     }
     saveDecks(plan.decks);
     saveWords(plan.items);
@@ -160,6 +160,8 @@ async function restoreSnapshot() {
 let importSheets = [];   // [{ name, rows }]（CSV は 1 枚、Excel は シートごと）
 let importSheetIndex = 0;
 let importData = [], importKind = "word";
+let importOpts = { kind: 'auto', swap: false };     // 種類を手で決める／見出しと意味の列を入れ替える
+let importMeta = { encoding: '', delim: '' };       // 読み取ったときの文字コード・区切り（プレビューに出す）
 
 /* Excel を読む部品（約 0.9MB）は、Excel のファイルを選んだときだけ読み込む（起動を軽く、攻撃面を小さく） */
 let _xlsxLoading = null;
@@ -187,9 +189,9 @@ function pickTableFile() { if (wordsDeckId == null) return; document.getElementB
 function handleFile(file) {
   if (!file) return;
   if (file.size > MAX_TABLE_BYTES) { toast('ファイルが大きすぎます（8MBまで）'); document.getElementById('file-input').value = ''; return; }
-  const isCsv = /\.csv$/i.test(file.name || '');
+  const isText = /\.(csv|tsv|txt)$/i.test(file.name || '');
   const done = sheets => {
-    importSheets = sheets; importSheetIndex = 0;
+    importSheets = sheets; importSheetIndex = 0; importOpts = { kind: 'auto', swap: false };
     populateImportSheetSelect();
     renderImportSheet(importSheetIndex);
     openModal('sheet-table');
@@ -199,12 +201,33 @@ function handleFile(file) {
   reader.onerror = fail;
   reader.onload = async e => {
     try {
-      if (isCsv) done([{ name: 'CSV', rows: CK.IO.parseCsv(e.target.result) }]);
-      else done(readExcel(await loadXlsx(), e.target.result));
+      if (isText) {
+        // 文字コード（UTF-8／Shift_JIS／EUC-JP）と区切り（カンマ／タブ／セミコロン）は、中身から自動で判別する
+        const d = CK.IO.decodeText(e.target.result);
+        const delim = /\.tsv$/i.test(file.name) ? '\t' : CK.IO.detectDelimiter(d.text);
+        importMeta = { encoding: d.encoding, delim };
+        done([{ name: 'CSV', rows: CK.IO.parseCsv(d.text, delim) }]);
+      } else { importMeta = { encoding: '', delim: '' }; done(readExcel(await loadXlsx(), e.target.result)); }
     } catch (err) { fail(); }
   };
-  if (isCsv) reader.readAsText(file); else reader.readAsArrayBuffer(file);
+  reader.readAsArrayBuffer(file);
 }
+
+/** 貼り付けから追加: Excel やスプレッドシートでコピーした範囲（タブ区切り）や、CSV の文字をそのまま貼る */
+function openPaste() { if (wordsDeckId == null) return; document.getElementById('paste-in').value = ''; openModal('modal-paste'); }
+function importPasted() {
+  const text = document.getElementById('paste-in').value;
+  if (!text.trim()) { toast('貼り付けた内容がありません'); return; }
+  if (text.length > MAX_TABLE_BYTES) { toast('内容が大きすぎます（8MBまで）'); return; }
+  const delim = CK.IO.detectDelimiter(text);
+  importMeta = { encoding: '貼り付け', delim };
+  closeModal('modal-paste');
+  importSheets = [{ name: '貼り付け', rows: CK.IO.parseCsv(text, delim) }]; importSheetIndex = 0; importOpts = { kind: 'auto', swap: false };
+  populateImportSheetSelect(); renderImportSheet(0); openModal('sheet-table');
+}
+function setImportKind(k) { importOpts.kind = k; renderImportSheet(importSheetIndex); }
+function toggleImportSwap() { importOpts.swap = !importOpts.swap; renderImportSheet(importSheetIndex); }
+const DELIM_LABEL = { ',': 'カンマ区切り', '\t': 'タブ区切り', ';': 'セミコロン区切り' };
 
 function populateImportSheetSelect() {
   // Excel の画面下にあるシートの見出し（タブ）と同じ並びで表示する
@@ -233,8 +256,10 @@ function renderImportSheet(index) {
   }
   const rows = importSheets[Math.max(0, Math.min(index, importSheets.length - 1))].rows;
   // 表の種類（単語／コロケーション／用語）と各行の良し悪しは、js/core/io.js の解析で決める
-  const parsed = CK.IO.parseTable(rows);
+  const parsed = CK.IO.parseTable(rows, importOpts);
   importData = parsed.rows;
+  document.querySelectorAll('#import-kind .seg-item').forEach(b => { const on = b.dataset.k === importOpts.kind; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  { const sw = document.getElementById('import-swap'); if (sw) sw.setAttribute('aria-pressed', importOpts.swap ? 'true' : 'false'); }
   importKind = parsed.kind;
   const html = [];
   let shown = 0, hidden = 0;
@@ -261,7 +286,8 @@ function renderImportSheet(index) {
   document.getElementById('preview-count').textContent = `${summary} を追加できます`
     + (n.duplicate ? `／重複 ${n.duplicate} 件は除きます` : '')
     + (invalid ? `／${invalid} 行は追加できません（${firstBad.reason}）` : '')
-    + `（${parsed.label}と${parsed.auto === 'header' ? '見出しから' : '中身から'}判別）`;
+    + `（${parsed.label}。${parsed.auto === 'manual' ? '種類は手で指定' : parsed.auto === 'header' ? '見出しから判別' : '中身から判別'}`
+    + (importMeta.encoding ? `／${importMeta.encoding}${importMeta.delim ? '・' + (DELIM_LABEL[importMeta.delim] || '') : ''}` : '') + '）';
 }
 
 function importWords() {
@@ -271,7 +297,7 @@ function importWords() {
   if (!valid.length) { toast('追加できる項目がありません'); return; }
   const words = loadWords();
   const plan = CK.IO.buildImportItems(valid, words.filter(w => w.deckId === deckId));   // 同じ項目は入れない（もう一度取り込んでも増えない）
-  if (!plan.items.length) { toast(`追加するものがありません（重複 ${plan.counts.duplicate} 件）`); return; }
+  if (!plan.items.length) { toast(`追加する項目がありません（重複 ${plan.counts.duplicate} 件）`); return; }
   plan.items.forEach(it => { words.push(makeItem(deckId, it.kind, it)); });
   saveWords(words);
   const n = plan.counts, parts = [];
@@ -303,4 +329,79 @@ function clearImport() {
   document.getElementById('preview-body').innerHTML = '';
   const tabs = document.getElementById('import-sheet-tabs');
   if (tabs) tabs.innerHTML = '';
+}
+
+
+/* ============================================================
+   EXPORT — 単語帳から表（CSV / Excel）を書き出す（v2.0.0）
+   見出しは取り込みが読める言葉なので、書き出したファイルをそのまま取り込める
+   ============================================================ */
+let exportState = { kind: 'word', scope: 'all', format: 'csv-bom', progress: false };
+const EXPORT_FORMATS = [['csv-bom', 'CSV（Excel向け）'], ['tsv', 'タブ区切り'], ['xlsx', 'Excel']];
+
+function exportItems() {
+  const deckItems = loadWords().filter(w => w.deckId === wordsDeckId);
+  const pickScope = exportState.scope;
+  let list = deckItems;
+  if (pickScope === 'sel' && wordsSel && wordsSel.size) list = deckItems.filter(w => wordsSel.has(String(w.id)));
+  else if (pickScope === 'filter') list = wordsListNow.slice();
+  return list;
+}
+function openExport() {
+  if (wordsDeckId == null) return;
+  const all = loadWords().filter(w => w.deckId === wordsDeckId);
+  if (!all.length) { toast('書き出す項目がありません'); return; }
+  const counts = { word: 0, colloc: 0, term: 0 }; all.forEach(w => { counts[CK.SRS.kindOf(w)]++; });
+  // 項目の多い種類を最初に選んでおく。選んだ項目・絞り込みがあれば、その範囲を最初に選んでおく
+  exportState.kind = ['word', 'colloc', 'term'].sort((a, b) => counts[b] - counts[a])[0];
+  exportState.scope = wordsSel && wordsSel.size ? 'sel' : (wordsFilter !== 'all' || document.getElementById('word-search').value.trim()) ? 'filter' : 'all';
+  renderExport();
+  openModal('sheet-export');
+}
+function renderExport() {
+  const all = loadWords().filter(w => w.deckId === wordsDeckId);
+  const counts = { word: 0, colloc: 0, term: 0 }; all.forEach(w => { counts[CK.SRS.kindOf(w)]++; });
+  const seg = (id, items, cur, fn) => { document.getElementById(id).innerHTML = items.map(([k, label]) => `<button type="button" class="seg-item${k === cur ? ' active' : ''}" aria-pressed="${k === cur}" onclick="${fn}('${k}')">${esc(label)}</button>`).join(''); };
+  seg('export-kind', ['word', 'colloc', 'term'].filter(k => counts[k]).map(k => [k, `${CK.IO.EXPORT_KINDS[k].label} ${counts[k]}`]), exportState.kind, 'setExport.bind(null,\'kind\')');
+  const scopes = [['all', `すべて（${all.length}）`]];
+  if (wordsFilter !== 'all' || document.getElementById('word-search').value.trim()) scopes.push(['filter', `絞り込み中（${wordsListNow.length}）`]);
+  if (wordsSel && wordsSel.size) scopes.push(['sel', `選んだ項目（${wordsSel.size}）`]);
+  if (!scopes.some(([k]) => k === exportState.scope)) exportState.scope = 'all';
+  seg('export-scope', scopes, exportState.scope, 'setExport.bind(null,\'scope\')');
+  document.getElementById('export-scope-group').hidden = scopes.length < 2;   // 選べる範囲が1つだけなら、出さない
+  seg('export-format', EXPORT_FORMATS, exportState.format, 'setExport.bind(null,\'format\')');
+  document.getElementById('export-progress').checked = exportState.progress;
+  const rows = exportRows();
+  const n = Math.max(0, rows.length - 1);
+  document.getElementById('export-count').textContent = `${CK.IO.EXPORT_KINDS[exportState.kind].label} ${n} 項目を書き出します`;
+  document.getElementById('export-go').disabled = !n;
+  document.getElementById('export-preview').innerHTML = rows.slice(0, 6).map((r, i) => `<tr>${r.map(c => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')
+    + (rows.length > 6 ? `<tr class="more"><td colspan="${rows[0].length}">ほか ${rows.length - 6} 行</td></tr>` : '');
+}
+// onclick から呼ぶ入れ物（setExport.bind(null,'kind')('word') の形）
+function setExport(field, value) { exportState[field] = value; renderExport(); }
+function toggleExportProgress(on) { exportState.progress = !!on; renderExport(); }
+function exportRows() {
+  const now = Date.now();
+  return CK.IO.exportTable(exportItems(), exportState.kind, { progress: exportState.progress, status: it => itemStatus(it, now).text });
+}
+async function doExport() {
+  const rows = exportRows();
+  if (rows.length < 2) { toast('書き出す項目がありません'); return; }
+  const deck = loadDecks().find(d => d.id === wordsDeckId);
+  const base = String((deck && deck.name) || '単語帳').replace(/[\\/:*?"<>|]/g, '_') + '_' + CK.IO.EXPORT_KINDS[exportState.kind].label;
+  try {
+    if (exportState.format === 'xlsx') {
+      const X = await loadXlsx();
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), CK.IO.EXPORT_KINDS[exportState.kind].label);
+      const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+      downloadBlob(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), base + '.xlsx');
+    } else if (exportState.format === 'tsv') {
+      downloadBlob(new Blob([CK.IO.toCsv(rows, { delim: '\t', bom: true })], { type: 'text/tab-separated-values;charset=utf-8' }), base + '.tsv');
+    } else {
+      downloadBlob(new Blob([CK.IO.toCsv(rows, { delim: ',', bom: true })], { type: 'text/csv;charset=utf-8' }), base + '.csv');
+    }
+    closeModal('sheet-export');
+    toast(`${rows.length - 1} 項目を書き出しました`);
+  } catch (e) { toast('書き出せませんでした'); }
 }

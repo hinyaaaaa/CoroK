@@ -51,7 +51,7 @@ function mountStaticIcons() {
   const map = {
     'q-back-ic': ['close', 22, 2], 'w-back-ic': ['chevL', 16], 'w-add-ic': ['plus', 16, 2.4], 'sheet-table-x': ['close', 20],
     'ni-home': ['route', 24], 'ni-journal': ['journal', 24], 'ni-decks': ['stack', 24], 'ni-settings': ['gear', 24],
-    'sheet-decks-x': ['close', 20], 'sheet-board-x': ['close', 20], 'modal-word-x': ['close', 20],
+    'sheet-decks-x': ['close', 20], 'sheet-links-x': ['close', 20], 'sheet-export-x': ['close', 20], 'sheet-board-x': ['close', 20], 'modal-word-x': ['close', 20],
   };
   Object.keys(map).forEach(id => { const el = document.getElementById(id); const [k, n, sw] = map[id]; if (el) el.innerHTML = ICON[k](n, sw); });
 }
@@ -100,7 +100,9 @@ function openModal(id) {
 }
 function closeModal(id) {
   const m = document.getElementById(id); if (!m) return;
+  const wasOpen = m.classList.contains('open');
   m.classList.remove('open');
+  if (wasOpen && id === 'modal-word' && typeof onWordModalClosed === 'function') setTimeout(onWordModalClosed, 0);   // 出題中の編集を、問題の表示に反映する
   if (!document.querySelector('.overlay.open')) document.body.classList.remove('sheet-open');
   const o = _opener[id]; _opener[id] = null;
   if (o && o.focus && document.contains(o) && o !== document.body) { try { o.focus({ preventScroll: true }); } catch (e) { /* 戻せなくても続ける */ } }
@@ -153,6 +155,7 @@ function showScreen(id) {
   // 出題以外の画面に移る場合、正解後の自動送りタイマーが残っていたら破棄する（後で戻ったとき無関係なカードが1枚飛ばされるため）
   if (id !== 'quiz' && typeof qAdvanceTimer !== 'undefined' && qAdvanceTimer) { clearTimeout(qAdvanceTimer); qAdvanceTimer = null; }
   document.querySelectorAll('.overlay.sheet.open').forEach(o => closeModal(o.id));   // 画面を移るときは、開いているシートを閉じる
+  if (id !== 'words') { if (typeof wordsSel !== 'undefined') wordsSel = null; const sb = document.getElementById('sel-bar'); if (sb) sb.hidden = true; document.body.classList.remove('selecting'); }   // 項目の選択は、一覧を離れたら解く
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => { n.classList.remove('active'); n.removeAttribute('aria-current'); });
   document.getElementById('screen-' + id).classList.add('active');

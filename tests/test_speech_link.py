@@ -16,7 +16,7 @@ threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
 words = [{'id': 200 + i, 'deckId': 1, 'kind': 'word', 'word': w, 'trans': t, 'memo': ''} for i, (w, t) in enumerate(
     [('believe', '信じる'), ('achieve', '達成する'), ('reluctant', '気が進まない'), ('mandatory', '義務の'), ('ambiguous', 'あいまいな'), ('inevitable', '避けられない')])]
-seed = {'cr_decks': [{'id': 1, 'name': 'テスト', 'optFmt': 'choice', 'optDir': 'w2m', 'optMode': 'random', 'optRand': 5}], 'cr_words': words, 'cr_settings': {}}
+seed = {'cr_decks': [{'id': 1, 'name': 'テスト', 'optFmt': 'choice', 'optDir': 'w2m'}], 'cr_words': words, 'cr_settings': {}}
 STUB = """window.__spoken=[];
 Object.defineProperty(window,'speechSynthesis',{value:{speak:u=>window.__spoken.push({t:u.text,l:u.lang}),cancel(){},getVoices:()=>[],addEventListener(){}},configurable:true});
 window.SpeechSynthesisUtterance=function(t){this.text=t};
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_timeout(800)
 
     # 1. 読み上げ
-    pg.evaluate("clearSession(); startQuizDeck(1,true,'random')"); pg.wait_for_timeout(800)
+    pg.evaluate("clearSession(); startQuizDeck(1,true)"); pg.wait_for_timeout(800)
     ok(pg.query_selector('#q-spk') is not None and pg.evaluate("document.getElementById('q-spk').getBoundingClientRect().width") >= 44, '問題の横に読み上げボタン（44px以上）')
     ok(float(pg.evaluate("getComputedStyle(document.getElementById('q-spk')).opacity")) < 0.5, 'ボタンはうっすら')
     q = pg.evaluate("({text:qQ.text,kind:qQ.kind})")
@@ -57,7 +57,7 @@ with sync_playwright() as p:
         ok(True, '（この問題は選択肢が日本語。選択肢のボタンは出さない）')
     ok(pg.evaluate("document.querySelectorAll('.choice-btn .spk').length === [...document.querySelectorAll('.choice-btn')].filter(b=>/[A-Za-z]{2,}/.test(b.dataset.value)).length"), '英語の選択肢にだけボタンが出る')
     # 答えたあと: 答えの読み上げ（意味→単語の向きなら答えが英語）。ボタンを押すと自動で進むのを待つ
-    pg.evaluate("clearSession(); setDeckOpt(1,'optDir','m2w'); startQuizDeck(1,true,'random')"); pg.wait_for_timeout(800)
+    pg.evaluate("clearSession(); setDeckOpt(1,'optDir','m2w'); startQuizDeck(1,true)"); pg.wait_for_timeout(800)
     ok(pg.query_selector('#q-spk') is None, '日本語の問題には、読み上げボタンを出さない')
     pg.evaluate("document.querySelectorAll('.choice-btn').length"); pg.wait_for_timeout(500)
     vals = pg.evaluate("[...document.querySelectorAll('#q-answer-area .choice-btn')].map(b=>b.dataset.value)")

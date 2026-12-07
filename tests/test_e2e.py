@@ -147,7 +147,7 @@ with sync_playwright() as p:
     ok(sk.get('retry') == 1 and sk['miss'] >= 1 and sk['due'] <= int(time.time() * 1000), '誤答: retry=1・期限=いま・miss 加算', sk)
     pg.evaluate("clearSession(); leaveQuiz()"); pg.wait_for_timeout(300)
     nplan = pg.evaluate("planFor(1)")
-    ok(nplan['cards'][0]['itemId'] == first['id'] and nplan['cards'][0]['bucket'] == 'retry', '間違えた問題が次の旅程の先頭', nplan['cards'][0])
+    ok(any(c['itemId'] == first['id'] and c['bucket'] == 'retry' for c in nplan['cards']), '間違えた問題は、次の旅程に「やり直し」として入る（並びは常にランダム）', [c['bucket'] for c in nplan['cards']][:5])
 
     # 7. 選択式の出題（コロケーションの4択）
     pg.evaluate("clearSession(); startQuizDeck(1,true)"); pg.wait_for_timeout(700)
@@ -216,15 +216,19 @@ with sync_playwright() as p:
     pg.click('#nav-journal'); pg.wait_for_timeout(300)
     ok(pg.evaluate("document.querySelectorAll('#journal-list .jr-entry .dots i.ok').length") >= 6, '旅の手帳に今日の旅（正解の丸が6）', pg.inner_text('#journal-list').replace('\n', ' ')[:100])
 
-    # 13. 自由に練習は記録しない
-    pg.evaluate("setDeckOpt(1,'optMode','random');setDeckOpt(1,'optRand',5)")
-    t0 = ls('cr_today')['studied']; j0 = len(ls('cr_journal'))
-    pg.evaluate("clearSession(); startQuizDeck(1,true)"); pg.wait_for_timeout(600)
-    answer_current(pg, True); pg.wait_for_timeout(300)
-    ok(ls('cr_today')['studied'] == t0 and len(ls('cr_journal')) == j0, '自由に練習は、集計・手帳に残さない')
+    # 13. 先取り（v2.0.0）: 今日の分のあとも、まだ学んでいない単語を学べる。「自由に練習」は無い
+    ok(not pg.evaluate("typeof getRandomCount !== 'undefined'") and 'random' not in pg.evaluate("getMode(1)"), '自由に練習の部品は無い')
+    ex = pg.evaluate("planFor(1, true)")
+    ok(all(c['bucket'] == 'new' for c in ex['cards']), '先取りは、新規（まだ学んでいない項目）だけを出す', [c['bucket'] for c in ex['cards']][:5])
+    if ex['cards']:
+        t0 = ls('cr_today')['studied']
+        pg.evaluate("clearSession(); startQuizDeck(1,true,'extra')"); pg.wait_for_timeout(600)
+        ok(pg.evaluate("qExtra === true && qMode === 'due'"), '先取りの回は、記録に残る旅程として始まる')
+        answer_current(pg, True); pg.wait_for_timeout(300)
+        ok(ls('cr_today')['studied'] == t0 + 1, '先取りの学習も、今日の集計に入る')
 
     # 14. 不正解のあとも自動で進む（選べない）。路線に結果が色で残る。読み上げボタンを押すと、聞き終わるぶん待つ
-    pg.evaluate("clearSession(); setDeckOpt(1,'optMode','random'); setDeckOpt(1,'optFmt','choice'); setDeckOpt(1,'optRand',5); startQuizDeck(1,true,'random')"); pg.wait_for_timeout(700)
+    pg.evaluate("clearSession(); setDeckOpt(1,'optFmt','choice'); startQuizDeck(1,true)"); pg.wait_for_timeout(700)
     ok(pg.evaluate("document.querySelectorAll('#q-route .route-track .seg').length === qCards.length"), '路線: 1問が1区間')
     answer_current(pg, False, 'choice'); pg.wait_for_timeout(600)
     ok(pg.evaluate("qIdx === 0 && qAnswered"), '不正解の直後は、答えを読める間そのまま')

@@ -97,11 +97,11 @@ with sync_playwright() as p:
     # 2. 用語の出題（新規: 説明を選ぶ・4択）。自己評価は入力させない
     pg.evaluate("window.__CK_LOAD_OVERRIDE.kind='term'")
     pg.evaluate("clearSession(); startQuizDeck(1,true)"); pg.wait_for_timeout(700)
-    q = current(pg)
+    ids = pg.evaluate("qCards.map(c=>c.itemId)")     # v2.0.0: 旅程の並びは常にランダム。先頭の1枚が何かは決まらないので、新しい用語（300）を指定して確かめる
+    ok(set(ids) == {300, 301, 302, 303, 304, 305}, '用語6項目すべてが旅程に入る', ids)
+    ask(pg, 1, 300, 'define'); q = current(pg)
     ok(q['kind'] == 'term' and q['key'] == 'define' and q['format'] == 'choice' and q['n'] == 4 and q['mode'] == 'define', '新しい用語は「説明を選ぶ」の4択', q)
     ok(pg.evaluate("document.querySelectorAll('#q-prompt').length") == 1 and pg.evaluate("document.getElementById('q-prompt').textContent.length") > 0, '用語が問題として表示される', pg.inner_text('#q-prompt'))
-    ids = pg.evaluate("qCards.map(c=>c.itemId)")
-    ok(set(ids) == {300, 301, 302, 303, 304, 305}, '用語6項目すべてが旅程に入る', ids)
     ui_text = pg.inner_text('#screen-quiz')
     ok(not any(w in ui_text for w in ['自信', 'わかった', 'わからない', '簡単', '難しい', 'Easy', 'Hard']), '出題画面に自己評価の入力欄・文言が無い')
     ok(pg.evaluate("document.querySelectorAll('#screen-quiz input[type=range], #screen-quiz [data-grade], #screen-quiz .grade-btn').length") == 0, '評価ボタン・スライダーが無い（問題を解くだけ）')

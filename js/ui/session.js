@@ -40,6 +40,7 @@ function answerSpeech(q) {
 /* ---------- 問題 ---------- */
 function renderPrompt(q) {
   const old = document.getElementById('q-spk'); if (old) old.remove();
+  { const c = document.getElementById('q-card'); c.dataset.hold = 'lookup'; c.dataset.item = String(q.itemId); }   // 札を長押し → 辞書・検索のリンク
   const sp = spkBtn(promptSpeech(q), '問題の発音を聞く');
   if (sp) { const card = document.getElementById('q-card'); card.insertAdjacentHTML('beforeend', sp); card.lastElementChild.id = 'q-spk'; }
   const L = document.getElementById('q-prompt-label'), P = document.getElementById('q-prompt');
@@ -119,9 +120,10 @@ function showFeedback(o) {
   if (!o.ok && q.format !== 'choice' && q.kind !== 'colloc') parts.push(`<div class="fb-ans"><strong class="${langClass(q.display)}">${esc(q.display)}</strong></div>`);
   if (!o.ok && q.kind === 'colloc' && q.example) parts.push(`<span class="fb-example">${esc(q.example)}</span>`);
   const sp = spkBtn(answerSpeech(q), '答えの発音を聞く');
-  if (!parts.length && !sp) { f.className = 'feedback'; f.innerHTML = ''; return; }
+  // 答えを見たその場で、問題・答えを直せる（ミスの修正・言い換え）。開いているあいだは自動で次へ進まない
+  const ed = `<button type="button" class="fb-edit" onclick="editCurrentItem()" aria-label="この項目を編集">${ICON.edit(15)}編集</button>`;
   f.className = 'feedback ' + (o.ok ? 'ok' : 'ng') + (parts.length ? '' : ' quiet');
-  f.innerHTML = parts.join('') + sp;
+  f.innerHTML = parts.join('') + `<div class="fb-tools">${ed}${sp}</div>`;
 }
 /** 次の札へ行く直前、いまの札と答えの領域が左へ抜ける */
 function leaveCardAnim() {

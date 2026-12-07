@@ -6,6 +6,17 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 リポジトリ: `hinyaaaaa/CoroK`
 
 
+## v2.0.0 で変わったこと
+- 出題の切り替えは**透明度だけ**。`transform`（回転・拡大・横ずれ）を出題の画面に足さない。答えの欄（`#q-feedback`）と `.quiz-actions` の高さは先に確保してある（選択肢が押し上げられないように）。`tests/test_v2.py` が検査する
+- 出題は常にランダム（`Budget.plan` の最後で全体をシャッフル）。**「自由に練習」は無い**。今日の分が終わったあとは先取り（`planFor(id, true)` → `startQuizDeck(id, true, 'extra')`）。記録に残り、場所も進む
+- 学習量: `load.js` の `START_CAP 80 / MIN_CAP 40 / MAX_CAP 1000 / SESSION_SEC 900 / SESSION_MIN 20 / SESSION_MAX 50`
+- 地点は **500 の街**。`scenery-data.js` は**末尾に足すだけ**（地点の番号 = 街の順 × 61 + 区画。並びを変えると、旅の手帳・訪れた場所がずれる）。国名は `CK.Scenery.countryName`（端末の `Intl.DisplayNames`）
+- 訪れた場所は `cr_visited`（`{ 地点の番号: 到着した時刻 }`。到着の画面で `addVisited`）。地球儀は `js/ui/globe.js` + `vendor/globe-lib.js`（d3-geo と陸地データを esbuild で1つにまとめたもの。作り直すときは `d3-geo@3 topojson-client@3 world-atlas@2` の `land-110m.json`）
+- 長押しは `data-hold="place|lookup"` を付けるだけ（`js/ui/links.js`）。リンクの組み立ては画面に依存せず `tests/test_links.js` で検査する
+- 表: 取り込みは `decodeText`（文字コード）→ `detectDelimiter` → `parseCsv(text, delim)` → `parseTable(rows, {kind, swap})`。書き出しは `exportTable` → `toCsv`
+- 出題中の編集は `editCurrentItem` / `onWordModalClosed`（`quiz.js`）。`closeModal('modal-word')` が呼ぶ。出題中は削除させない
+- Temper 共有: 実装は両側にある（Temper v1.14.0 が `cr_daily` を読む）。動くかどうかは設定の画面の「最後に送った記録」で確かめる。自動連携には `sync-config.json`（Firebase の Web 設定。公開してよい値）が Temper か CoroK のフォルダに必要
+
 ## v1.18.0 で変わったこと
 - 表（CSV/Excel）の種類は `CK.IO.parseTable`（`js/core/io.js`）が自動で決める。順に: 旧い1行形式（`pairOffset`）→ 見出しの言葉（`headerLayout`。言葉の一覧は `ROLE_WORDS`）→ 列の中身（`guessLayout`）。種類は `word`（一義一答）・`colloc`・`term`・`pair`（コロケーション＋元の単語。6列の形）。**見出しの言葉を足すときは `ROLE_WORDS` に書く**
 - 表 → 項目の変換は `CK.IO.buildImportItems(rows, 単語帳の既存項目)`。画面（`data.js` の `importWords`・プレビューの件数）は、どちらもこれを通す。重複（種類・見出し・意味が同じ）は入れない
@@ -251,7 +262,7 @@ manifest.webmanifest  … ホーム画面追加用。icons/ にアイコン
 
 ## 6. 景色システム（scenery.js / app.js "DESTINATIONS" セクション）
 
-- **地点**: 基準地点248 × 61区画（中心+周囲4/9/16/25kmの同心円）= **15,128通り**。`Scenery.place(idx)`が{city, code, lat, lon, radius}を返す。`code`は旧デザインの飾りで、v1.10.0 以降は画面に出さない。画面の座標表記（`coordLabel`）は `lat` / `lon` から作る
+- **地点**: 基準地点500 × 61区画（中心+周囲4/9/16/25kmの同心円）= **30,500通り**（v1.18.0 までは248・15,128通り）。`Scenery.place(idx)`が{city, code, lat, lon, radius}を返す。`code`は旧デザインの飾りで、v1.10.0 以降は画面に出さない。画面の座標表記（`coordLabel`）は `lat` / `lon` から作る
 - **写真**: Wikimedia Commons の `generator=geosearch`（File名前空間、半径≤10km）で位置情報つき写真を取得。旧実装のWikipedia記事サムネイル(pageimages)は**国旗・地図が選ばれる原因だったので廃止**
 - **絞り込み**（`acceptPage`、v1.9.1 で風景カテゴリ必須に変更）: JPEGのみ／横長(1.25〜2.4)／幅1800px以上／ライセンスがCC・PD系／タイトル・説明に旗・地図・紋章・ロゴ・人物・室内・乗り物・看板などを含まない／**カテゴリに風景を示す語があり、人物・生き物・室内・建物・乗り物・地図等を示すカテゴリが無い**。それでも混ざる写真は、画面右上の「この写真は表示しない」で恒久的に除外できる（`va_scn_block`）
 - **出典表示**: CC-BY(-SA)のため、作者・ライセンス・元ページへのリンクを画面右上に常時表示（削除しないこと）

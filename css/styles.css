@@ -253,7 +253,7 @@ body.focus #toast{bottom:calc(32px + env(safe-area-inset-bottom))}
 
 .sentence-box{position:relative;padding:var(--s5);margin-bottom:var(--s3);text-align:left;min-height:176px;display:flex;flex-direction:column;justify-content:center}
 .sentence-box.card-enter{animation:card-in .35s var(--ease)}
-@keyframes card-in{from{opacity:0;transform:translateX(14px)}}
+@keyframes card-in{from{opacity:0}}
 .lbl{align-self:flex-start;margin-bottom:var(--s3);color:var(--ink-2);font-size:12px;font-weight:500;letter-spacing:.2em}
 .sentence-text{font-size:38px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance;color:var(--ink)}
 .sentence-text.lat{font-size:44px;font-weight:500;line-height:1.2}
@@ -272,8 +272,7 @@ body.focus #toast{bottom:calc(32px + env(safe-area-inset-bottom))}
 .stamp-ring{fill:none;stroke-width:6}
 .stamp.correct{color:var(--jade)}.stamp.wrong{color:var(--shu)}
 @keyframes stamp-slam{0%{opacity:0;transform:scale(1.9) rotate(-18deg)}60%{opacity:1;transform:scale(.94) rotate(-8deg)}100%{opacity:.92;transform:scale(1) rotate(-8deg)}}
-.screen-shake{animation:shake .4s}
-@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.screen-shake{animation:none}
 .choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
 .choice-grid.long{grid-template-columns:minmax(0,1fr)}
 .choice-btn{display:flex;align-items:center;gap:var(--s3);min-height:60px;padding:var(--s3) var(--s4);border-radius:var(--r);border:1px solid var(--line-2);background:var(--scrim);cursor:pointer;text-align:left;font-weight:500;transition:border-color .15s,background .15s,transform .15s var(--ease);position:relative}
@@ -600,24 +599,22 @@ body[data-dir="back"] .screen.active{animation:scr-back .52s var(--spring-soft)}
 .route-track .seg{height:4px;gap:0;background:rgba(255,255,255,.28);transition:background .4s,height .4s var(--spring)}
 .route-track .seg.now{height:6px}
 .route-runner{transition:left .8s var(--spring-soft)}
-.sentence-box.card-enter{animation:card-swing .7s var(--spring) both}
-@keyframes card-swing{from{opacity:0;transform:translateX(60px) rotate(2.4deg) scale(.95)}}
-.sentence-box.card-out,#q-answer-area.card-out{animation:card-leave .22s cubic-bezier(.4,0,1,1) both}
-@keyframes card-leave{to{opacity:0;transform:translateX(-72px) rotate(-2.2deg) scale(.96)}}
-.choice-in{animation:choice-in .7s var(--spring) both}
-@keyframes choice-in{from{opacity:0;transform:translateY(30px) scale(.92)}}
-.choice-btn{overflow:hidden;transition:transform .5s var(--spring),border-color .2s,opacity .3s}
-.choice-btn:active:not(:disabled){transform:scale(.95);transition-duration:.08s}
+.sentence-box.card-enter{animation:card-swing .28s ease-out both}
+@keyframes card-swing{from{opacity:0}}
+.sentence-box.card-out,#q-answer-area.card-out{animation:card-leave .18s ease-in both}
+@keyframes card-leave{to{opacity:0}}
+.choice-in{animation:choice-in .28s ease-out both}
+@keyframes choice-in{from{opacity:0}}
+.choice-btn{overflow:hidden;transition:border-color .2s,background .2s,opacity .3s}
+.choice-btn:active:not(:disabled){opacity:.8;transition-duration:.08s}
 .choice-btn>*{position:relative;z-index:1}
 .choice-btn::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;clip-path:circle(0 at var(--px,50%) var(--py,50%))}
 .choice-btn.correct::after{background:#17603f;animation:ink-fill .65s var(--ease) both}
 .choice-btn.wrong::after{background:#6a2433;animation:ink-fill .5s var(--ease) both}
 .choice-btn.correct.late::after{animation-delay:.3s}
 @keyframes ink-fill{to{clip-path:circle(150% at var(--px,50%) var(--py,50%))}}
-.choice-btn.wrong{animation:nudge .5s var(--ease)}
-@keyframes nudge{18%{transform:translateX(-8px)}42%{transform:translateX(6px)}68%{transform:translateX(-3px)}}
-.screen-shake{animation:dip .6s var(--spring)}
-@keyframes dip{28%{transform:translateY(7px) scale(.99)}}
+
+.screen-shake{animation:none}
 .blank-slot.filled{animation:ink-write .55s var(--ease) both}
 @keyframes ink-write{from{clip-path:inset(0 100% 0 0);opacity:.3}to{clip-path:inset(0 0 0 0)}}
 .feedback{padding:var(--s2) var(--s4)}
@@ -674,3 +671,59 @@ body[data-dir="back"] .screen.active{animation:scr-back .52s var(--spring-soft)}
 .switch.on .switch-knob{transform:translateX(22px);background:var(--accent-ink)}
 .switch:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:15px}
 @media(prefers-reduced-motion:reduce){.switch::before,.switch .switch-knob{transition:none}}
+
+/* v2.0.0 出題: 回転・拡大縮小・横ずれをやめ、透明度だけで切り替える。答えの欄の高さは先に確保して、問題が変わっても画面がずれないようにする */
+#q-feedback{display:flex;min-height:100px;visibility:hidden;justify-content:flex-start;box-sizing:border-box}   /* 答えの欄は、答えのあとに出るもの（答え・例文・編集・発音）が入る高さを先に確保する。下に積まれたものが増えて、選択肢が押し上げられないように */
+#q-feedback.ok,#q-feedback.ng{visibility:visible}
+#q-answer-area{min-height:160px}
+.quiz-actions{min-height:60px}   /* 「次へ」が出ても、下が伸びて選択肢が押し上げられないように、先に高さを確保 */
+.sentence-box{contain:layout}
+@media(prefers-reduced-motion:reduce){.sentence-box.card-enter,.choice-in,.sentence-box.card-out,#q-answer-area.card-out{animation:none}}
+
+/* v2.0.0 長押しのリンク（地名→地図／単語→辞書）。長押しできる要素は、iPhone の文字選択・拡大メニューを出さない */
+[data-hold]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.tk-where{min-width:0;display:flex;flex-direction:column}
+.tk-country{font-size:12px;line-height:1.3;letter-spacing:.06em;color:var(--ink-2)}
+.links-sub{margin:0 0 var(--s3);font-size:14px;color:var(--text-2)}
+.link-list{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.link-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:56px;padding:var(--s2) var(--s1);border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.link-row:active{background:rgba(255,255,255,.06)}
+.lr-main{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:16px;font-weight:500}
+.lr-main small{font-size:12px;font-weight:400;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-go{flex:none;color:var(--text-2)}
+/* v2.0.0 地球儀（旅の手帳の上） */
+.globe-card{margin:0 0 var(--s4);padding:var(--s3) var(--s3) var(--s4);border-radius:var(--r);background:var(--panel);border:1px solid var(--line);text-align:center}
+.globe-card[hidden]{display:none}
+.globe-canvas{display:block;margin:0 auto;touch-action:none;cursor:grab;max-width:100%}
+.globe-canvas:active{cursor:grabbing}
+.globe-cap{margin:var(--s3) 0 0;font-size:13px;line-height:1.6;color:var(--text-2)}
+
+/* v2.0.0 項目を選んで、まとめて削除 */
+.word-row.picked{background:var(--panel-2)}
+.wr-check{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:2px solid var(--line-2);color:#08101c}
+.wr-check.on{background:var(--accent);border-color:var(--accent)}
+.sel-bar{position:fixed;left:0;right:0;bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom));z-index:40;display:flex;gap:var(--s2);padding:var(--s3) var(--s4);background:var(--sheet);border-top:1px solid var(--line)}
+.sel-bar[hidden]{display:none}
+.sel-bar .btn{flex:1}
+body.selecting #screen-words{padding-bottom:96px}
+
+/* v2.0.0 答えのあとの編集ボタン */
+.fb-tools{display:flex;align-items:center;justify-content:flex-end;gap:var(--s2);margin-top:var(--s1)}
+.fb-edit{display:inline-flex;align-items:center;gap:var(--s1);min-height:36px;padding:0 var(--s3);border-radius:var(--rp);border:1px solid var(--line-2);background:transparent;color:var(--text-2);font-size:13px;cursor:pointer}
+.fb-edit:active{background:var(--panel-2)}
+.feedback .spk{align-self:auto}
+
+/* v2.0.0 表の取り込み・書き出し */
+.words-actions{display:flex;gap:var(--s2);flex-wrap:wrap;margin:0 0 var(--s3)}
+.form-group[hidden]{display:none}
+.import-opts{display:flex;flex-direction:column;gap:var(--s2);margin-bottom:var(--s3)}
+.check-row{display:flex;align-items:center;gap:var(--s2);min-height:44px;font-size:15px}
+.check-row input{width:20px;height:20px}
+#export-preview td,#export-preview th{padding:6px 10px;font-size:13px;text-align:left;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+#export-preview th{font-weight:600}
+/* v2.0.0 出題の画面に入るときも、横から滑り込ませず、透明度だけで切り替える（入った瞬間に画面が歪んで見えるため） */
+#screen-quiz.active,body[data-dir] #screen-quiz.active{animation:fade .2s ease-out both}
+/* v2.0.0 答えた瞬間に○×の印の分だけ文字の幅が狭まり、ボタンが2行になって高さが変わっていた。印は右端に重ねて置き、文字の幅は変えない */
+.choice-btn{position:relative;padding-right:40px}
+.choice-btn .choice-mark{position:absolute;right:12px;top:50%;margin-top:-11px}
+.choice-btn:has(.spk.in){padding-right:52px}

@@ -38,6 +38,7 @@ function showResult() {
     const deck = loadDecks().find(d => d.id === qDeckId);
     j.push({ t: now, deckId: qDeckId, deck: deck ? deck.name : '', idx: arrived.idx, city: arrived.city, coord: coordLabel(arrived), from: from ? from.city : '', n: total, ok: qOk, ng: qNg, fresh: qNewN });
     LS.set(LS_JOURNAL, j.slice(-300));
+    try { CK.Scenery.addVisited(arrived.idx, now); } catch (e) { /* 地球儀の記録に失敗しても、到着は進める */ }
     pushDailyRecord();
   }
 
@@ -46,7 +47,8 @@ function showResult() {
   root.classList.remove('go'); root.classList.toggle('practice', !due);
   const root0 = document.getElementById('arrival');
   document.getElementById('res-seal').innerHTML = due && arrived ? sealHtml(arrived.city, { size: 132, animate: true, date: fmtDate(now) }) : '';
-  document.getElementById('res-place').innerHTML = cityHtml(arrived && due ? arrived.city : (deckKnown ? getCurrentDestination(qDeckId).city : ''));
+  { const rp = document.getElementById('res-place'), rpl = arrived && due ? arrived : (deckKnown ? getCurrentDestination(qDeckId) : null);
+    rp.innerHTML = cityHtml(rpl ? rpl.city : ''); if (rpl) { rp.dataset.hold = 'place'; rp.dataset.idx = String(rpl.idx); } else { delete rp.dataset.hold; delete rp.dataset.idx; } }
   document.getElementById('res-coord').textContent = arrived && due ? coordLabel(arrived) : '';
   // 正解率は、印が押されたあとに数え上がる。1問ごとの結果は、1つずつ丸が灯る
   const pctEl = document.getElementById('res-pct');
@@ -61,12 +63,15 @@ function showResult() {
   document.getElementById('res-nextline').style.display = due && next ? '' : 'none';
 
   const id = qDeckId, left = due && deckKnown ? planFor(id).cards.length : 0;
+  const extraLeft = due && deckKnown && !left ? planFor(id, true).cards.length : 0;   // 今日の分が済んだら、復習を待つあいだに別の単語を進められる
   document.getElementById('res-actions').innerHTML = !deckKnown
     ? `<button class="btn primary lg" onclick="showScreen('home')">ホームへ戻る</button>`
     : due
       ? (left > 0
         ? `<button class="btn primary lg" onclick="restartQuiz()">次の旅へ（${left}問）</button><button class="btn ghost" onclick="showScreen('home')">ホームへ戻る</button>`
-        : `<button class="btn primary lg" onclick="showScreen('home')">ホームへ戻る</button><button class="btn ghost" onclick="startQuizDeck(${Number(id)},true,'random')">自由に練習する</button>`)
+        : (extraLeft > 0
+          ? `<button class="btn primary lg" onclick="startQuizDeck(${Number(id)},true,'extra')">続けて別の単語を学ぶ（${extraLeft}問）</button><button class="btn ghost" onclick="showScreen('home')">ホームへ戻る</button>`
+          : `<button class="btn primary lg" onclick="showScreen('home')">ホームへ戻る</button>`))
       : `<button class="btn primary lg" onclick="restartQuiz()">もう一度</button><button class="btn ghost" onclick="showScreen('home')">ホームへ戻る</button>`;
 
   if (arrived && due) showPlace(arrived);        // 背景が、目的地の景色へゆっくり切り替わる

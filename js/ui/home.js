@@ -62,19 +62,24 @@ function weekHtml(count, studiedToday) {
 }
 /** 乗車券。左に「発 → 着」と印の列、右の切り取り線の先（半券）に問題数。紙に墨で組む */
 function ticketHtml(o) {
-  const stops = o.stops.map((s, i) => `<div class="tk-stop${i && o.stops.length > 1 ? ' to' : ''}">${o.stops.length > 1 ? `<small>${i ? '着' : '発'}</small>` : ''}<span class="tk-city${Array.from(s).length > 8 ? ' sm' : ''}">${cityHtml(s)}</span></div>`).join('');
+  // 停車地は場所（city・country・idx を持つもの）か、地名の文字列。着（向かう先）には、国名を小さく添える。地名は長押しで地図へ
+  const stops = o.stops.map((s, i) => {
+    const p = typeof s === 'string' ? { city: s } : s, to = i > 0 && o.stops.length > 1;
+    return `<div class="tk-stop${to ? ' to' : ''}">${o.stops.length > 1 ? `<small>${i ? '着' : '発'}</small>` : ''}<div class="tk-where"${p.idx != null ? ` data-hold="place" data-idx="${Number(p.idx)}"` : ''}><span class="tk-city${Array.from(p.city).length > 8 ? ' sm' : ''}">${cityHtml(p.city)}</span>${to && p.country ? `<span class="tk-country">${esc(p.country)}</span>` : ''}</div></div>`;
+  }).join('');
   return `<div class="ticket" id="home-today" aria-live="polite"><div class="tk-main"><div class="tk-label">${esc(o.label || '')}</div>`
     + `<div class="tk-route${o.stops.length > 1 ? '' : ' single'}">${stops}</div>${o.visual || ''}${o.note ? `<p class="tk-note">${o.note}</p>` : ''}</div>`
     + `<div class="tk-stub">${o.done ? '<div class="tk-done" aria-label="本日分は済">済</div>' : `<div class="tk-num">${o.num}</div><div class="tk-unit">問</div>`}${o.time ? `<div class="tk-time">${o.time}</div>` : ''}</div></div>`;
 }
 /** 出発: 半券が切り取られて抜けてから、学習がはじまる */
 let _departing = false;
-function departQuiz(id) {
+function departQuiz(id, mode) {
   if (_departing) return;
+  const go = () => (mode === 'extra' ? startQuizDeck(id, true, 'extra') : startQuizDeck(id));
   const tk = document.getElementById('home-today');
-  if (!tk || !tk.classList.contains('ticket') || reducedMotion()) { startQuizDeck(id); return; }
+  if (!tk || !tk.classList.contains('ticket') || reducedMotion()) { go(); return; }
   _departing = true; tk.classList.add('tear');
-  setTimeout(() => { _departing = false; startQuizDeck(id); }, 380);
+  setTimeout(() => { _departing = false; go(); }, 380);
 }
 function renderHome() {
   const decks = loadDecks(), words = loadWords(), now = Date.now();
@@ -87,7 +92,7 @@ function renderHome() {
   }
   const id = selectedDeckId(), deck = decks.find(d => d.id === id);
   const dest = getCurrentDestination(id), next = getNextDestination(id);
-  const kind = getKind(id), plan = planFor(id), mode = getMode(id), sAll = deckStats(id, words, now), s = deckStats(id, words, now, kind);
+  const kind = getKind(id), plan = planFor(id), sAll = deckStats(id, words, now), s = deckStats(id, words, now, kind);
   const t = loadToday(), idn = Number(id);
   const key = CK.Budget.dayKey(now), st = loadStreak();
   const streak = st.count && (st.last === key || st.last === CK.Daily.prevDay(key)) ? `${st.count}日連続で学習中` : '';
@@ -104,25 +109,22 @@ function renderHome() {
   } else if (resume) {
     const rf = CK.Scenery.place(_validIdx(resume.from) ? resume.from : dest.idx), rt = CK.Scenery.place(_validIdx(resume.to) ? resume.to : dest.idx);
     const left = resume.cards.length - resume.idx;
-    ticket = ticketHtml({ label: resume.mode === 'due' ? '' : '自由に練習', stops: resume.mode === 'due' ? [rf.city, rt.city] : [rf.city], num: left, visual: dotsHtml(resume.cards.map((_, i) => i < resume.idx ? 'done' : 'left'), `${resume.cards.length}問中 ${resume.idx}問まですすんでいます`), note: `` });
+    ticket = ticketHtml({ label: resume.extra ? '別の単語' : '', stops: [rf, rt], num: left, visual: dotsHtml(resume.cards.map((_, i) => i < resume.idx ? 'done' : 'left'), `${resume.cards.length}問中 ${resume.idx}問まですすんでいます`), note: `` });
     cta = `<button class="btn primary lg block" onclick="departQuiz(${idn})">続きから${arrow}</button>`;
-  } else if (mode === 'random') {
-    const n = getRandomCount(id) ? Math.min(getRandomCount(id), s.cards) : s.cards;
-    ticket = ticketHtml({ label: '自由に練習', stops: [dest.city], num: n });
-    cta = `<button class="btn primary lg block" onclick="startQuizDeck(${idn},true)">練習をはじめる${arrow}</button>`;
   } else if (plan.cards.length) {
     const kinds = plan.cards.map(c => c.bucket === 'retry' ? 'retry' : c.bucket === 'new' ? 'new' : 'review');
     const label = [c.retry ? `間違えた${c.retry}` : '', c.review ? `復習${c.review}` : '', c.new ? `新しく${c.new}` : ''].filter(Boolean).join('・');
     const studiedToday = st.last === key;
-    ticket = ticketHtml({ stops: [dest.city, next.city], num: plan.cards.length.toLocaleString(), visual: dotsHtml(kinds, label) + (st.count && (studiedToday || st.last === CK.Daily.prevDay(key)) ? weekHtml(st.count, studiedToday) : '') });
+    ticket = ticketHtml({ stops: [dest, next], num: plan.cards.length.toLocaleString(), visual: dotsHtml(kinds, label) + (st.count && (studiedToday || st.last === CK.Daily.prevDay(key)) ? weekHtml(st.count, studiedToday) : '') });
     cta = `<button class="btn primary lg block" onclick="departQuiz(${idn})">出発する${arrow}</button>`;
   } else {
     const nr = typeof nextReviewText === 'function' ? nextReviewText(id) : '';
-    ticket = ticketHtml({ stops: [dest.city], done: true, note: [nr].filter(Boolean).map(esc).join('<br>'), visual: st.count ? weekHtml(st.count, st.last === key) : '' });
-    cta = `<button class="btn primary lg block" onclick="startQuizDeck(${idn},true,'random')">自由に練習する${arrow}</button>`;
+    const ex = planFor(id, true).cards.length;   // 先取り: 復習の期限を待つあいだに、まだ学んでいない単語を進める
+    ticket = ticketHtml({ stops: [dest], done: true, note: [nr].filter(Boolean).map(esc).join('<br>'), visual: st.count ? weekHtml(st.count, st.last === key) : '' });
+    cta = ex ? `<button class="btn primary lg block" onclick="departQuiz(${idn},'extra')">別の単語を学ぶ（${ex}問）${arrow}</button>` : '';
   }
   if (plan.deferred && s.cards && !resume) msg = `<p class="hero-msg">復習が ${plan.deferred} 問たまっています。1日の量を超える分は、明日以降に回します。</p>`;
-  hero.innerHTML = `<div class="hero-head"><h1 class="hero-place"${placeFont(dest.city) ? ` style="font-size:${placeFont(dest.city)}"` : ''}>${cityHtml(dest.city)}</h1><p class="hero-coord">${ICON.pin(14)}<span>${esc(coordLabel(dest))}</span></p></div>`
+  hero.innerHTML = `<div class="hero-head"><h1 class="hero-place" data-hold="place" data-idx="${Number(dest.idx)}"${placeFont(dest.city) ? ` style="font-size:${placeFont(dest.city)}"` : ''}>${cityHtml(dest.city)}</h1><p class="hero-coord">${ICON.pin(14)}<span>${esc(coordLabel(dest))}</span></p></div>`
     + ticket + kindSwitchHtml(id, sAll.kinds, kind) + (cta ? `<div class="hero-go">${cta}</div>` : '')
     + `<div class="hero-foot"><button class="btn" onclick="openDeckSheet()" aria-haspopup="dialog" aria-label="単語帳を切り替える（いま: ${esc(deck.name)}）"><span class="t">${esc(deck.name)}</span>${ICON.chevD(16)}</button>`
     + `<button class="btn icon" onclick="openBoarding(${idn})" aria-haspopup="dialog" aria-label="答え方" title="答え方">${ICON.sliders(20)}</button></div>${msg}`;

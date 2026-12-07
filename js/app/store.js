@@ -153,8 +153,9 @@ function learnLimits(deckId) {
   const L = CK.Load.limits({ hist: loadHist(), today: loadToday(), now, stats: loadQStats(), dueNow: d.dueNow, dueSoon: d.dueSoon });
   return window.__CK_LOAD_OVERRIDE ? Object.assign(L, window.__CK_LOAD_OVERRIDE) : L;
 }
-function planFor(deckId) {
-  return CK.Budget.plan({ items: loadWords(), deckId, settings: learnLimits(deckId), today: loadToday(), formatPref: getFormat(deckId), kind: getKind(deckId), stats: loadQStats() });
+/** extra=true: 先取り（今日の分が終わったあと、まだ学んでいない項目を学ぶ。1日の新規の上限は使わない） */
+function planFor(deckId, extra) {
+  return CK.Budget.plan({ items: loadWords(), deckId, settings: learnLimits(deckId), today: loadToday(), formatPref: getFormat(deckId), kind: getKind(deckId), stats: loadQStats(), extra: !!extra });
 }
 /** 単語帳の数え方: 項目数・復習待ちのカード数・定着の割合（安定性 21 日以上のカード） */
 function deckStats(deckId, items, now, only) {
@@ -189,7 +190,7 @@ const daysUntil = ts => Math.max(0, Math.ceil((ts - Date.now()) / 86400000));
 
 /* 答え方（optFmt）と単語の向き（optDir）の既定は 'auto'＝システムが記録から決める（js/core/learn.js）。
    学習のモード（optKind）は 'memo'（暗記＝単語＋用語）| 'colloc'（コロケーション）。未設定のときは、項目の多いほう */
-const DECK_OPT_DEFAULT = { optMode: 'due', optRand: 20, optDue: 0, optDir: 'auto', optFmt: 'auto', optKind: '' };
+const DECK_OPT_DEFAULT = { optMode: 'due', optDir: 'auto', optFmt: 'auto', optKind: '' };
 function getDeckOpt(deckId, key) {
   const d = loadDecks().find(x => x.id === deckId);
   const v = d ? d[key] : undefined;
@@ -202,11 +203,8 @@ function setDeckOpt(deckId, key, val) {
   d[key] = val;
   saveDecks(decks);
 }
-function getMode(deckId) { return getDeckOpt(deckId, 'optMode') === 'random' ? 'random' : 'due'; }
-// 「数を決めて出す」の出題数。0 = 単語帳の全部
-function getRandomCount(deckId) { const n = getDeckOpt(deckId, 'optRand'); return (typeof n === 'number' && n >= 0) ? n : 20; }
-// 「復習する語」の出題数。0 = 復習待ちの全部
-function getDueCount(deckId) { const n = getDeckOpt(deckId, 'optDue'); return (typeof n === 'number' && n >= 0) ? n : 0; }
+// v2.0.0: 「自由に練習」をやめた。出題は、いつも今日の旅程（'due'）。古い optMode の値は読み捨てる
+function getMode(deckId) { return 'due'; }
 
 function getDirection(deckId) { const v = getDeckOpt(deckId, 'optDir'); return v === 'm2w' || v === 'w2m' ? v : 'auto'; }
 

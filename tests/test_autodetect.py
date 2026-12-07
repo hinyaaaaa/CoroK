@@ -56,7 +56,7 @@ with sync_playwright() as p:
 
     # コロケーション
     t = preview(colloc)
-    ok('コロケーション 3 を追加できます' in t and 'コロケーションと見出しから判別' in t, '修正版コロケーションCSVは、コロケーションと判別する', t)
+    ok('コロケーション 3 を追加できます' in t and 'コロケーション。見出しから判別' in t, '修正版コロケーションCSVは、コロケーションと判別する', t)
     do_import(); w = words_()
     ok(len(w) == 3 and all(x['kind'] == 'colloc' for x in w) and w[0]['head'] == 'create' and w[0]['example'].startswith('Technological'), 'コロケーション3件（例文・元の単語つき）', [x['kind'] for x in w])
     ok(any(x.get('head') == 'false' for x in w), 'Excel が変えた FALSE は false に戻る', [x.get('head') for x in w])
@@ -65,7 +65,7 @@ with sync_playwright() as p:
 
     # 単語の一義一答（日本語, 英語）
     t = preview(words)
-    ok('単語 5 を追加できます' in t and '単語（一義一答）と見出しから判別' in t, '分割済み単語リスト（日本語, 英語）は、単語の一義一答と判別する', t)
+    ok('単語 5 を追加できます' in t and '単語（一義一答）。見出しから判別' in t, '分割済み単語リスト（日本語, 英語）は、単語の一義一答と判別する', t)
     do_import(); w = [x for x in words_() if x['kind'] == 'word']
     cr = [x for x in w if x['word'] == 'create']
     ok(len(w) == 5 and len(cr) == 2 and {x['trans'] for x in cr} == {'を創り出す', 'を引き起こす'}, '同じ単語の別の意味が、別の項目として入る', [(x['word'], x['trans']) for x in w])

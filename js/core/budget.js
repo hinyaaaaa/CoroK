@@ -92,15 +92,17 @@
     const cand = candidates(o.items || [], o.deckId, now, o.kind);
     const pref = o.formatPref || o.format || 'auto';
 
-    // 期限が来ている復習（新規ではない）。間違えた問題（retry）を先頭に、あとは古い順
-    const dueAll = cand.filter(c => !c.isNew && c.due <= now)
+    // 先取り（v2.0.0）: 今日の分が終わったあと、復習の期限を待つあいだに、まだ学んでいない項目を学ぶ。1日の新規の上限・量の上限は使わない。復習は混ぜない
+    const extra = !!o.extra;
+    // 期限が来ている復習（新規ではない）。間違えた問題（retry）を先頭に、あとは古い順（回に入りきらないときに、古いものから選ぶため。並べ替えは最後にランダムにする）
+    const dueAll = extra ? [] : cand.filter(c => !c.isNew && c.due <= now)
       .sort((a, b) => (b.retry - a.retry) || (a.due - b.due) || (a.order - b.order));
     const overdue = dueAll.length;
 
     // 新規の上限
-    let newLimit = Math.max(0, L.newCardsPerDay - (today.newLearned || 0));
-    if (overdue >= L.sessionSize * 2) newLimit = 0;
-    else if (overdue >= L.sessionSize) newLimit = Math.floor(newLimit / 2);
+    let newLimit = extra ? L.sessionSize : Math.max(0, L.newCardsPerDay - (today.newLearned || 0));
+    if (!extra && overdue >= L.sessionSize * 2) newLimit = 0;
+    else if (!extra && overdue >= L.sessionSize) newLimit = Math.floor(newLimit / 2);
 
     // 復習の上限（1日）
     const reviewLeft = Math.max(0, L.reviewMax - (today.reviewed || 0));
@@ -108,7 +110,7 @@
     const take = (c, bucket) => { picked.push({ itemId: c.itemId, key: c.key, bucket, fmt: LEARN().formatFor(c.item, c.key, SRS().stored(c.item, c.key, now), pref) }); usedItems.add(String(c.itemId)); };
 
     // 1日の上限（dailyCap）に達したあとも、期限が来た復習は reviewMax まで出す（復習が先。新規だけを止める）
-    const capLeft = Math.max(0, L.dailyCap - (today.studied || 0));
+    const capLeft = extra ? L.sessionSize : Math.max(0, L.dailyCap - (today.studied || 0));
     let reviewCount = 0, retryCount = 0;
     for (const c of dueAll) {
       if (picked.length >= L.sessionSize || reviewCount + retryCount >= reviewLeft) break;
@@ -118,12 +120,15 @@
     }
     const deferred = Math.max(0, overdue - (reviewCount + retryCount));
 
-    // 新規: 項目の作成順。コロケーションは recall → cloze → pick の順に、項目あたり1種類だけ
+    // 新規: 作成順ではなく、毎回ランダムに選ぶ（v2.0.0）。コロケーションは項目あたり1種類だけ（同じ項目の別の種類は同じ回に出さない）
     let newCount = 0;
     const newRoom = Math.max(0, capLeft - picked.length);
     newLimit = Math.min(newLimit, newRoom);
     if (newLimit > 0 && picked.length < L.sessionSize) {
-      const news = cand.filter(c => c.isNew).sort((a, b) => (Number(a.itemId) - Number(b.itemId)) || (a.order - b.order));
+      const news = cand.filter(c => c.isNew).sort((a, b) => a.order - b.order);   // 種類の順（recall → cloze → pick）をそろえてから、項目ごとにランダムな順にする
+      const rank = new Map();
+      news.forEach(c => { const k = String(c.itemId); if (!rank.has(k)) rank.set(k, rng()); });
+      news.sort((a, b) => (rank.get(String(a.itemId)) - rank.get(String(b.itemId))) || (a.order - b.order));
       for (const c of news) {
         if (picked.length >= L.sessionSize || newCount >= newLimit) break;
         if (usedItems.has(String(c.itemId))) continue;
@@ -131,11 +136,9 @@
       }
     }
 
-    // 並べ方: 間違えた問題が先頭。残りは混ぜる（新規だけが続かないように）
-    const first = picked.filter(p => p.bucket === 'retry');
-    const rest = picked.filter(p => p.bucket !== 'retry');
-    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = rest[i]; rest[i] = rest[j]; rest[j] = t; }
-    const cards = first.concat(rest);
+    // 並べ方: 常にランダム（v2.0.0。間違えた問題も先頭に固めない。新規・復習・やり直しが混ざる）
+    const cards = picked.slice();
+    for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = cards[i]; cards[i] = cards[j]; cards[j] = t; }
 
     const sec = avgSeconds(o.stats);
     const estSeconds = Math.round(cards.reduce((a, c) => a + (c.fmt === 'input' ? sec.input : sec.choice), 0));

@@ -1,0 +1,11 @@
+vendor/globe-lib.js は、次の部品を 1 つにまとめたものです（esbuild で圧縮）。
+
+・d3-geo 3.x  (ISC)  Copyright 2010-2026 Mike Bostock
+  内部の GeographicLib 由来の計算は MIT  Copyright 2008-2012 Charles Karney
+・d3-array 3.x (ISC)  Copyright 2010-2023 Mike Bostock
+・topojson-client 3.x (ISC)  Copyright 2012-2019 Michael Bostock
+・world-atlas 2.x land-110m (ISC)。地図データは Natural Earth（パブリックドメイン）
+
+ISC ライセンス: 上記の著作権表示とこの許諾表示がすべての複製に含まれる限り、
+ソフトウェアを使用・複製・変更・配布することを、無償で許諾します。
+ソフトウェアは「現状のまま」提供され、いかなる保証もありません。

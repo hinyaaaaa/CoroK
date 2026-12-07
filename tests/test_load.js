@@ -13,9 +13,9 @@ const L = (o) => Load.limits(Object.assign({ hist: {}, today: today0, now: NOW, 
 
 // 1. 始めたばかり
 let l = L({});
-ok(l.dailyCap === 40 && l.newCardsPerDay > 0 && l.sessionSize >= 10 && l.sessionSize <= 30, '記録が少ないうちは、控えめな上限（40問）から始める', l);
+ok(l.dailyCap === 80 && l.newCardsPerDay > 0 && l.sessionSize >= 20 && l.sessionSize <= 50, '記録が少ないうちは、上限（80問）から始める', l);
 l = L({ hist: hist(2, 80, 0.95) });
-ok(l.dailyCap === 40, '学習した日が 3 日に満たなければ、まだ土台にしない', l.dailyCap);
+ok(l.dailyCap === 80, '学習した日が 3 日に満たなければ、まだ土台にしない', l.dailyCap);
 
 // 2. 続けられている量を土台にする。正答率で増減
 l = L({ hist: hist(7, 60, 0.93) });
@@ -27,9 +27,9 @@ ok(l.dailyCap === 48, '正答率 65%: 量を減らす（-20%）', l.dailyCap);
 l = L({ hist: hist(7, 60, 0.93) });
 ok(l.dailyCap <= 60 * 1.15 + 1, '1日の伸びは +15% を超えない');
 l = L({ hist: hist(7, 5, 0.9) });
-ok(l.dailyCap === 20, '下限は 20 問', l.dailyCap);
+ok(l.dailyCap === 40, '下限は 40 問', l.dailyCap);
 l = L({ hist: hist(7, 900, 0.95) });
-ok(l.dailyCap === 600, '上限は 600 問', l.dailyCap);
+ok(l.dailyCap === 1000, '上限は 1000 問', l.dailyCap);
 l = L({ hist: hist(3, 60, 0.93) });
 ok(l.dailyCap < 69 && l.dailyCap >= 60, '直近 7 日のうち学習した日が少ないと、伸ばし方を抑える（続けにくさのサイン）', l.dailyCap);
 
@@ -46,10 +46,10 @@ ok(t5.newCardsPerDay >= 5, '今日すでに学んだ新規を、上限から引�
 ok(L({ hist: h, dueNow: 500 }).retention === 0.85 && L({ hist: h, dueNow: 70 }).retention === 0.88 && L({ hist: h }).retention === 0.9, '復習がたまっているときは、目標の記憶率を少し下げて間隔をのばす');
 
 // 4. 1回の量: 回答の速さで、約10分
-ok(L({ stats: { choice: { n: 100, sec: 500 } } }).sessionSize === 30, '速い人（5秒/問）は 1回 30問（上限）');
-ok(L({ stats: { choice: { n: 100, sec: 4000 } } }).sessionSize === 15, '遅い人（40秒/問）は 1回 15問');
-ok(L({ stats: { choice: { n: 3, sec: 3 } } }).sessionSize === 30 || L({ stats: { choice: { n: 3, sec: 3 } } }).sessionSize === 30, '実績が少ないうちは既定の速さ（15秒/問）');
-ok(L({}).sessionSize === 30 && Load.secPerCard({}) === 15, '実績なしは 15秒/問 → 10分で 30問（上限）');
+ok(L({ stats: { choice: { n: 100, sec: 500 } } }).sessionSize === 50, '速い人（5秒/問）は 1回 50問（上限）');
+ok(L({ stats: { choice: { n: 100, sec: 4000 } } }).sessionSize === 23, '遅い人（40秒/問）は 1回 23問');
+ok(L({ stats: { choice: { n: 3, sec: 3 } } }).sessionSize === 50, '実績が少ないうちは既定の速さ（15秒/問）');
+ok(L({}).sessionSize === 50 && Load.secPerCard({}) === 15, '実績なしは 15秒/問 → 15分で 50問（上限）');
 
 // 5. 日ごとの記録
 let hh = Load.recordDay({}, { date: key(0), studied: 30, newLearned: 5, reviewed: 25, correct: 27, seconds: 400.4 }, NOW);
@@ -99,5 +99,15 @@ ok(Sp.pickVoice(voices, 'en-US').name === 'Samantha (Enhanced)' && Sp.pickVoice(
   ok(Object.keys(Load.recordDay([1, 2], null, NOW)).length === 0 && Object.keys(Load.recordDay(withNull, today0, NOW)).includes(key(0)), 'recordDay は壊れた入力でも日ごとの集計を返す');
 }
 
+
+// v2.0.0 読み上げ: 省略記号・記号を、人が読むとおりに直す。日本語の説明は英語の声で読まない。効果音の声は選ばない
+ok(Sp.readable('take care of sb') === 'take care of somebody' && Sp.readable("sb's turn") === "somebody's turn", 'sb / sth を、読める形に直す');
+ok(Sp.readable('look forward to sth / doing') === 'look forward to something, or doing', 'スラッシュを「or」にする', Sp.readable('look forward to sth / doing'));
+ok(Sp.readable('He is [fed up] with {{you}}.') === 'He is fed up with you.', '空欄の印（[ ] {{ }}）を読まない');
+ok(Sp.readable('be (of) use') === 'be of use' && Sp.readable('feed (食べ物を与える)') === 'feed', '英語の補足は読み、日本語の補足は読まない');
+ok(JSON.stringify(Sp.runs('I am fed up. 私はうんざりしている')) === JSON.stringify([{ text: 'I am fed up.', lang: 'en-US' }]), '英語と日本語が混ざるときは、英語の部分だけを英語の声で読む');
+ok(Sp.runs('決断する')[0].lang === 'ja-JP' && Sp.runs('').length === 0, '英語が無ければ日本語の声。空なら何も読まない');
+ok(Sp.pickVoice([{ name: 'Albert', lang: 'en-US', localService: true }, { name: 'Samantha', lang: 'en-US', localService: true }], 'en-US').name === 'Samantha', '効果音のような声（Albert など）は選ばない');
+ok(Sp.pickVoice([{ name: 'Daniel', lang: 'en-GB', localService: true }, { name: 'Samantha', lang: 'en-US', localService: true }], 'en-US').name === 'Samantha', 'en-US の声を優先する');
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

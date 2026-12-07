@@ -5,9 +5,10 @@
    QUIZ — 出題のエンジン（状態・採点・保存）
    画面の描画は js/ui/session.js（問題・路線・フィードバック）と js/ui/arrival.js（到着）。
    1回の学習は「出発地 → 目的地」の1区間。出発地は学習前のいまの場所、目的地は学習をはじめると決まる次の場所。
-   自由に練習は、場所を動かさない（記録にも残さない）。
+   v2.0.0: 自由に練習はやめた。今日の分が終わったあとは「先取り」（まだ学んでいない項目を学ぶ）で続けられる。
    ============================================================ */
 let qCards = [], qIdx = 0, qOk = 0, qNg = 0, qInputs = [], qDeckId = null;
+let qExtra = false;   // 先取り（今日の分が終わったあとに、まだ学んでいない項目を学ぶ回）
 let qMode = 'due', qDirection = 'auto', qFormat = 'auto', qKind = 'memo', qQ = null, qAnswered = false, qCardFormat = 'choice';
 let qHiddenMs = 0, qHiddenAt = 0;   // このカードの表示中に、画面が裏に回っていた時間（回答時間の採点から外すため）
 let qCardShownAt = 0; // このカードが表示された時刻(ms) — 回答時間から難易度を自動判定するために使う
@@ -63,7 +64,7 @@ document.addEventListener('keydown', (e) => {
 
 const saveSession = () => {
   if (qDeckId == null) return;
-  LS.set(SESSION_KEY, { deckId: qDeckId, mode: qMode, direction: qDirection, format: qFormat, kind: qKind, cards: qCards, idx: qIdx, ok: qOk, ng: qNg, orig: qOrig, done: [...qDone], newN: qNewN, revN: qRevN, ints: qIntervals, from: qFromIdx, to: qToIdx, res: qRes, at: Date.now() });
+  LS.set(SESSION_KEY, { deckId: qDeckId, mode: qMode, extra: qExtra, direction: qDirection, format: qFormat, kind: qKind, cards: qCards, idx: qIdx, ok: qOk, ng: qNg, orig: qOrig, done: [...qDone], newN: qNewN, revN: qRevN, ints: qIntervals, from: qFromIdx, to: qToIdx, res: qRes, at: Date.now() });
 };
 const clearSession = () => { localStorage.removeItem(SESSION_KEY); localStorage.removeItem('cr_session'); };
 const loadSession = () => LS.get(SESSION_KEY);
@@ -123,7 +124,8 @@ function judgeQ(q, vals) {
 function startQuizDeck(deckId, forceNew, modeOverride) {
   if (qAdvanceTimer) { clearTimeout(qAdvanceTimer); qAdvanceTimer = null; }
   qDeckId = deckId;
-  const mode = modeOverride || getMode(deckId);
+  const extra = modeOverride === 'extra';
+  const mode = 'due';
   const direction = getDirection(deckId);
   const format = getFormat(deckId);
   const kind = getKind(deckId);
@@ -132,7 +134,7 @@ function startQuizDeck(deckId, forceNew, modeOverride) {
   if (!forceNew) {
     const s = resumableSession(deckId, mode);
     if (s) {
-      qMode = mode; qDirection = direction; qFormat = format; qKind = kind;
+      qMode = mode; qExtra = !!s.extra; qDirection = direction; qFormat = format; qKind = kind;
       qCards = s.cards; qIdx = Math.min(s.idx, qCards.length); qOk = s.ok || 0; qNg = s.ng || 0;
       qOrig = Array.isArray(s.orig) && s.orig.length ? s.orig : [...new Set(qCards.map(cardId))];
       qDone = new Set((s.done || []).map(String));
@@ -150,28 +152,18 @@ function startQuizDeck(deckId, forceNew, modeOverride) {
     }
   }
 
-  let cards;
-  if (mode === 'due') {
-    const plan = planFor(deckId);
-    cards = plan.cards.map(c => ({ itemId: c.itemId, key: c.key, bucket: c.bucket }));
-    if (!cards.length) { toast('今日の旅程は終わっています。「自由に練習」もお試しください'); return; }
-  } else {
-    const items = loadWords().filter(w => String(w.deckId) === String(deckId) && !w.held && CK.Budget.inGroup(CK.SRS.kindOf(w), kind) && (w.kind !== 'colloc' || CK.Colloc.isValid(w)) && (w.kind !== 'term' || CK.Term.isValid(w)));
-    cards = shuffle(items.map(w => { const ks = CK.SRS.keysOf(w); return { itemId: w.id, key: ks[Math.floor(Math.random() * ks.length)], bucket: 'practice' }; }));
-    const count = getRandomCount(deckId);
-    if (count > 0) cards = cards.slice(0, count);
-    if (!cards.length) { toast('この単語帳に項目がありません'); return; }
-  }
-  qMode = mode; qDirection = direction; qFormat = format; qKind = kind;
+  const plan = planFor(deckId, extra);
+  const cards = plan.cards.map(c => ({ itemId: c.itemId, key: c.key, bucket: c.bucket }));
+  if (!cards.length) { toast(extra ? 'まだ学んでいない単語はありません' : '今日の旅程は終わっています'); return; }
+  qMode = mode; qExtra = extra; qDirection = direction; qFormat = format; qKind = kind;
   qCards = cards; qIdx = 0; qOk = 0; qNg = 0; qNewN = 0; qRevN = 0; qIntervals = []; qRes = [];
   qOrig = [...new Set(qCards.map(cardId))];
   qDone = new Set();
   document.getElementById('q-ok').textContent = 0;
   document.getElementById('q-ng').textContent = 0;
-  // 今日の旅程は、学習をはじめるたびに次の目的地へ一つ進む。自由に練習は、その場にとどまる
+  // 学習をはじめるたびに、次の目的地へ一つ進む（先取りも同じ）
   qFromIdx = getDeckDest(deckId).current;
-  if (mode === 'due') { advanceDeckLap(deckId); qToIdx = getDeckDest(deckId).current; try { CK.Scenery.preload(qToIdx); } catch (e) { /* 先読みできなくても続ける */ } }
-  else qToIdx = qFromIdx;
+  advanceDeckLap(deckId); qToIdx = getDeckDest(deckId).current; try { CK.Scenery.preload(qToIdx); } catch (e) { /* 先読みできなくても続ける */ }
   showPlace(CK.Scenery.place(qFromIdx));
   showScreen('quiz');
   saveSession();
@@ -188,7 +180,7 @@ function loadCard() {
     const missing = qOrig.filter(id => !qDone.has(id) && exist.has(id.split(':')[0]));
     if (missing.length) {
       missing.forEach(id => { const [itemId, key] = id.split(':'); qCards.push({ itemId, key, bucket: 'review' }); });
-      toast(`未回答の問題が${missing.length}問ありました。続けて出題します`);
+      toast(`答えていない問題が${missing.length}問ありました。続けて出します`);
       return loadCard();
     }
     showResult(); return;
@@ -259,7 +251,7 @@ function handleAnswered(correct) {
   triggerStamp(correct);
   revealBlanks(q, correct);
   const nextBtn = document.getElementById('q-next-btn');
-  nextBtn.textContent = qIdx >= qCards.length - 1 ? (qMode === 'due' ? '到着する' : '結果を見る') : '次へ';
+  nextBtn.textContent = qIdx >= qCards.length - 1 ? '到着する' : '次へ';
 
   const scheduleAdvance = (delay) => {
     if (qAdvanceTimer) clearTimeout(qAdvanceTimer);
@@ -296,10 +288,10 @@ function handleAnswered(correct) {
   saveSession();
   updateProgress();
   nextBtn.style.display = '';
-  scheduleAdvance(q.kind === 'colloc' ? 1400 : 650);
+  scheduleAdvance(q.kind === 'colloc' ? 1400 : 900);   // 正解のあとに「編集」を押せる時間も兼ねる（v2.0.0 で 650ms から延ばした）
 }
 
-/** 1回分の採点を保存し、今日の集計に足す。自由に練習のときは何も記録しない。戻り値: { interval } */
+/** 1回分の採点を保存し、今日の集計に足す。戻り値: { interval } */
 function applyGrade(card, grade, elapsed, correct, meta) {
   if (qMode !== 'due') return null;
   const words = loadWords();
@@ -310,7 +302,7 @@ function applyGrade(card, grade, elapsed, correct, meta) {
   it.updatedAt = Date.now();
   const held = CK.Budget.applyLeech(it, L.leechLimit);
   saveWords(words);
-  if (held) toast(`「${itemTitle(it)}」は ${L.leechLimit} 回以上間違えたので、いったん保留にしました。見直してから設定で戻せます`);
+  if (held) toast(`「${itemTitle(it)}」を ${L.leechLimit} 回以上間違えたので、保留にしました。見直したら、設定から戻せます`);
   // 今日の集計（途中でやめても、新規の数が数え直されないように、1問ごとに保存する）
   const t = loadToday();
   t.studied += 1; if (card.bucket === 'new') t.newLearned += 1; else t.reviewed += 1;
@@ -335,13 +327,52 @@ function nextCard(seq) {
   qIdx++; saveSession(); loadCard();
 }
 
+/* ---- 答えを見たあとの、その場の編集 ---- */
+let qEditing = false;
+function editCurrentItem() {
+  if (!qQ || !qAnswered) return;
+  if (qAdvanceTimer) { clearTimeout(qAdvanceTimer); qAdvanceTimer = null; }   // 編集のあいだは、自動で次へ進めない
+  document.getElementById('q-card').classList.remove('card-out'); document.getElementById('q-answer-area').classList.remove('card-out');
+  document.getElementById('q-next-btn').style.display = '';
+  qEditing = true;
+  openWordModal(qQ.itemId);
+}
+/** 編集のシートが閉じたとき（js/ui/kit.js の closeModal から呼ぶ）。いまの問題の表示を、直した内容に合わせる */
+function onWordModalClosed() {
+  if (!qEditing) return;
+  qEditing = false;
+  try { refreshQuestionAfterEdit(); } catch (e) { console.warn('[CoroK] 編集の反映', e); }
+}
+function refreshQuestionAfterEdit() {
+  const q = qQ; if (!q) return;
+  const it = loadWords().find(x => String(x.id) === String(q.itemId));
+  if (!it) { toast('この項目は削除されました'); return; }
+  const old = q.item || it; q.item = it;
+  if (q.kind === 'word') {
+    const f = v => (v === old.word ? it.word : v === old.trans ? it.trans : v);
+    q.text = f(q.text); q.correct = f(q.correct); q.display = f(q.display); q.memo = it.memo || '';
+    if (q.choices) q.choices = q.choices.map(f);
+  } else if (q.kind === 'term') {
+    const p = CK.Term.parse(it.term);
+    q.trans = String(it.trans).trim(); q.term = p.main; q.alts = p.alts; q.display = p.main; q.memo = it.memo || '';
+    q.text = q.text === old.trans ? q.trans : q.text === CK.Term.parse(old.term).main ? p.main : q.text;
+  } else {
+    const nq = CK.Colloc.build(it, q.key, { pool: [], format: q.format });
+    if (!nq) { toast('次の出題から反映します'); return; }
+    ['head', 'trans', 'memo', 'segs', 'answers', 'full', 'example', 'display', 'cloze'].forEach(k => { if (k in nq) q[k] = nq[k]; });
+  }
+  renderPrompt(q);
+  revealBlanks(q, !!qRes[qIdx]);
+  toast('更新しました');
+}
+
 function leaveQuiz() {
   if (qMode === 'due' && qDone.size) pushDailyRecord();
   showScreen('home');
 }
 
 function restartQuiz() {
-  if (qDeckId !== null) { clearSession(); startQuizDeck(qDeckId, true, qMode); }
+  if (qDeckId !== null) { clearSession(); startQuizDeck(qDeckId, true, qExtra ? 'extra' : 'due'); }
   else showScreen('home');
 }
 

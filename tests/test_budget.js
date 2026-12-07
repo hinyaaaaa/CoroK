@@ -106,5 +106,34 @@ ok(r.today.date === '2026-11-26' && r.today.studied === 1 && r.streak.count === 
 r = D.addSession(r.today, r.streak, { studied: 1, seconds: 10 }, NOW + 3 * DAY);
 ok(r.streak.count === 1, '1日空くと連続日数は 1 に戻る');
 ok(D.prevDay('2026-03-01') === '2026-02-28' && D.prevDay('2027-01-01') === '2026-12-31', '前日の計算（月・年またぎ）');
+
+// 9. v2.0.0: 出題は常にランダム。新規は作成順ではなく、毎回ランダムに選ぶ
+{
+  const items = many(100, newWord);
+  const seeded = (seed) => { let x = seed; return () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; }; };
+  const a = B.plan({ items, deckId: 1, now: NOW, settings: { sessionSize: 20, newCardsPerDay: 50 }, today: {}, rng: seeded(1) }).cards.map(c => c.itemId);
+  const b = B.plan({ items, deckId: 1, now: NOW, settings: { sessionSize: 20, newCardsPerDay: 50 }, today: {}, rng: seeded(2) }).cards.map(c => c.itemId);
+  ok(JSON.stringify(a) !== JSON.stringify(b), '乱数が違えば、選ばれる新規も並びも変わる');
+  ok(JSON.stringify(a) !== JSON.stringify(items.slice(0, 20).map(x => x.id)), '新規は、作成順の先頭から取らない');
+  ok(new Set(a).size === 20, '同じ項目を重ねて出さない');
+  // 間違えた問題（retry）も先頭に固めない
+  const rs = many(20, i => { const w = dueWord(1); w.srs.main.retry = 1; return w; }).concat(many(20, i => dueWord(2)));
+  let retryFirst = 0;
+  for (let k = 1; k <= 20; k++) { const c = B.plan({ items: rs, deckId: 1, now: NOW, settings: { sessionSize: 40, newCardsPerDay: 0, reviewMax: 500 }, today: {}, rng: seeded(k) }).cards; if (c.slice(0, 20).every(x => x.bucket === 'retry')) retryFirst++; }
+  ok(retryFirst < 20, 'やり直しの問題を先頭に固めない', retryFirst);
+}
+// 10. 先取り（extra）: 今日の分が終わったあと、まだ学んでいない項目を学ぶ。1日の新規の上限・量の上限は使わない。復習は混ぜない
+{
+  const items = many(100, newWord).concat(many(5, () => dueWord(1)));
+  const day = { newLearned: 30, studied: 100 };
+  let q = plan(items, { sessionSize: 20, newCardsPerDay: 30, dailyCap: 100, reviewMax: 500 }, day);
+  ok(q.counts.new === 0, '通常は、新規の上限（30）に達していれば新規は出ない', q.counts);
+  q = plan(items, { sessionSize: 20, newCardsPerDay: 30, dailyCap: 100, reviewMax: 500 }, day, { extra: true });
+  ok(q.cards.length === 20 && q.counts.new === 20 && q.counts.review === 0 && q.cards.every(c => c.bucket === 'new'), '先取りは、上限を超えて、新規だけを 1回分（sessionSize）出す', q.counts);
+  q = plan(many(3, newWord), { sessionSize: 20 }, {}, { extra: true });
+  ok(q.cards.length === 3, '学んでいない項目が少なければ、あるだけ出す');
+  q = plan(many(5, () => dueWord(1)), { sessionSize: 20 }, {}, { extra: true });
+  ok(q.cards.length === 0, '学んでいない項目が無ければ、先取りの出題は空');
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
