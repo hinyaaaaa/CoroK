@@ -6,6 +6,15 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 リポジトリ: `hinyaaaaa/CoroK`
 
 
+## v2.1.0 で変わったこと（見た目の決まり。下の「画面案（v1.14.0）」のうち、モチーフ・書体・「ガラスは使わない」の記述は**この節が優先**）
+- 面はリキッドグラス。`css/styles.css` 末尾の「v2.1.0 リキッドグラス」に集約（`--glass-fill` `--glass-blur` `--glass-edge` など）。**ガラスの上にガラスを重ねない**: 入れ子（`.panel-sheet *` など）は `backdrop-filter:none` で、平らな半透明（`--flat`）にする。新しい面を足すときも同じ
+- 旧「紙」の変数（`--ink` `--paper` `--shu` `--jade`）は名前だけ残し、ガラスの上の文字色（白）・誤答の赤・正解の緑として使う。`--accent` は塗り、文字・アイコンは `--accent-text`
+- 書体はシステム書体（`--font` `--latin`）。外部フォントは使わない（CSP・SW・audit からも外した）
+- タブバーの光のつぶ `#tab-dot` は幅も持つ（`--tx` `--tw`。`moveTabDot`）
+- シートの暗幕は `.scrim`（`touch.js` が各 `.overlay.sheet` の先頭に差し込む）。持ち手 `.grab` と `.sheet-head` が引き下ろしの面。閉じたあとの位置戻しは `openModal` が `_sheetReset` を呼ぶ
+- `js/ui/touch.js`: `CK.Motion.spring/project/rubber`、`CK.Haptic.tap/ok/ng`。出題の正誤は `handleAnswered` から `CK.Haptic` を呼ぶ。新しい `<script>` なので `sw.js` の `SHELL` にも入れてある
+- 実機でしか確かめられないもの: 触覚・バックドロップのぼかしの重さ（古い iPhone）・ホーム画面に追加した状態の見え方
+
 ## v2.0.0 で変わったこと
 - 出題の切り替えは**透明度だけ**。`transform`（回転・拡大・横ずれ）を出題の画面に足さない。答えの欄（`#q-feedback`）と `.quiz-actions` の高さは先に確保してある（選択肢が押し上げられないように）。`tests/test_v2.py` が検査する
 - 出題は常にランダム（`Budget.plan` の最後で全体をシャッフル）。**「自由に練習」は無い**。今日の分が終わったあとは先取り（`planFor(id, true)` → `startQuizDeck(id, true, 'extra')`）。記録に残り、場所も進む
@@ -36,7 +45,7 @@ CoroK（コロケーションー）は、VocaAir v1.11.0 の後継アプリ。�
 - Firebase Auth は `initializeAuth`（ポップアップ用の部品なし）。`getAuth` を足すと CSP が止める Google のスクリプトを読みにいく（`tools/audit.py` が検査）
 
 ## v1.16.0 で変わったこと（まずここ）
-- 設定で選べるものを無くした: 学習量（`js/core/load.js` が自動）、背景の暗さ（固定 0.45）、音（鳴らさない。コードも無い）、不正解のあとの動き（常に自動で進む）、風景の保存枚数（80固定）。古い値は `io.cleanSettings` が読み捨てる
+- 設定で選べるものを無くした: 学習量（`js/core/load.js` が自動）、背景の暗さ（固定。v2.1.0 で 0.45 → 0.32）、音（鳴らさない。コードも無い）、不正解のあとの動き（常に自動で進む）、風景の保存枚数（80固定）。古い値は `io.cleanSettings` が読み捨てる
 - テスト専用の差し込み `window.__CK_LOAD_OVERRIDE`（量・種類を固定する）。アプリ本体は設定しない。ブラウザ検査はこれで決まった量にしている
 - モード: 暗記（単語＋用語）／コロケーション。`optKind` は `memo` | `colloc`（古い `all` などは項目の多いほうにする）
 - 表で書き出す機能は削除。取り込み（CSV/Excel）は残る。Excel の部品は選んだときだけ読み込む（`js/ui/data.js` の `loadXlsx`）

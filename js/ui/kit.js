@@ -88,6 +88,7 @@ const _opener = {};
 function openModal(id) {
   const m = document.getElementById(id); if (!m) return;
   _opener[id] = document.activeElement;
+  if (m._sheetReset) m._sheetReset();   // 指で閉じた直後の位置・暗幕を戻す
   m.classList.add('open');
   document.body.classList.add('sheet-open');
   setTimeout(() => {
@@ -108,7 +109,7 @@ function closeModal(id) {
   if (o && o.focus && document.contains(o) && o !== document.body) { try { o.focus({ preventScroll: true }); } catch (e) { /* 戻せなくても続ける */ } }
 }
 document.querySelectorAll('.overlay').forEach(m => {
-  m.addEventListener('click', e => { if (e.target === m && m.id !== 'modal-confirm') closeModal(m.id); });
+  m.addEventListener('click', e => { if ((e.target === m || (e.target.classList && e.target.classList.contains('scrim'))) && m.id !== 'modal-confirm') closeModal(m.id); });
 });
 document.addEventListener('keydown', e => {
   const open = [...document.querySelectorAll('.overlay.open')];
@@ -146,7 +147,7 @@ function moveTabDot() {
   const dot = document.getElementById('tab-dot'), bar = dot && dot.parentElement, cur = document.querySelector('.nav-item.active');
   if (!dot || !cur || !bar.offsetWidth) return;
   const b = bar.getBoundingClientRect(), r = cur.getBoundingClientRect();
-  dot.style.setProperty('--tx', Math.round(r.left - b.left + r.width / 2 - 6) + 'px');
+  dot.style.setProperty('--tx', Math.round(r.left - b.left) + 'px'); dot.style.setProperty('--tw', Math.round(r.width) + 'px');   // 光のつぶは、いまの項目の幅で重なる
 }
 window.addEventListener('resize', moveTabDot);
 function showScreen(id) {

@@ -49,7 +49,7 @@
   function draw() {
     const G = root.CKGeo, ctx = st.ctx, w = st.size, R = w / 2 - 6, proj = st.proj;
     if (!ctx || !proj) return;
-    const accent = cssVar('--accent', '#e0c48a'), shu = cssVar('--shu', '#d03c21');
+    const accent = cssVar('--accent-text', '#6cb8ff'), shu = cssVar('--shu', '#ff6961');
     proj.rotate([-st.rot[0], -st.rot[1]]);
     ctx.clearRect(0, 0, w, w);
     // 海（球の陰影）
@@ -70,7 +70,7 @@
       if (G.geoDistance([p.lon, p.lat], center) >= Math.PI / 2 - 0.02) return;
       const xy = proj([p.lon, p.lat]); if (!xy) return;
       const latest = p.t === newest && newest > 0, r = latest ? 5.5 : 4;
-      if (latest) { ctx.beginPath(); ctx.arc(xy[0], xy[1], r + 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(224,196,138,.28)'; ctx.fill(); }
+      if (latest) { ctx.beginPath(); ctx.arc(xy[0], xy[1], r + 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(108,184,255,.34)'; ctx.fill(); }
       ctx.beginPath(); ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2); ctx.fillStyle = latest ? accent : shu; ctx.fill();
       ctx.lineWidth = 1.6; ctx.strokeStyle = '#fff'; ctx.stroke();
       if (i === st.selected) { ctx.beginPath(); ctx.arc(xy[0], xy[1], r + 4, 0, Math.PI * 2); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke(); }

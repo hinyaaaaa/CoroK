@@ -243,6 +243,7 @@ function checkAnswer() {
 }
 
 function handleAnswered(correct) {
+  if (window.CK && CK.Haptic) CK.Haptic[correct ? 'ok' : 'ng']();   // 正誤の瞬間に、触覚を返す
   const q = qQ, card = qCards[qIdx];
   qAnsweredAt = Date.now();
   qDone.add(cardId(card));

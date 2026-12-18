@@ -240,7 +240,7 @@ with sync_playwright() as p:
     # 15. 表示と音の設定は無い（固定）
     pg.evaluate("showScreen('settings')"); pg.wait_for_timeout(300)
     ok(pg.query_selector('#ls-dim') is None and pg.query_selector('#ls-sound') is None and pg.query_selector('#ls-wrong') is None and pg.query_selector('#scn-n') is None, '設定: 背景の暗さ・音・次へ進む方法・風景の枚数を選ぶ部品は無い')
-    ok(pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--dim').trim()") in ('.45', '0.45'), '背景の暗さは固定（0.45）')
+    ok(pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--dim').trim()") in ('.32', '0.32'), '背景の暗さは固定（0.32）')
     ok(not pg.evaluate("typeof playTone !== 'undefined' || typeof applyDim !== 'undefined'"), '音を鳴らす部品は無い')
     ok('80' in pg.inner_text('#scn-saved'), '風景のオフライン保存は 80 枚が目標（自動）', pg.inner_text('#scn-saved'))
     ok(not errs, 'ページエラーなし', errs[:3])
