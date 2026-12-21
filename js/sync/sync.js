@@ -292,8 +292,9 @@ const LINK_URLS = ['../Temper/sync-config.json', './sync-config.json'];
     if (!cfg) {
       el.innerHTML = head
         + '<p class="row-note">Temper の設定が見つかると、自動でつながります。見つからないときだけ、Firebase の構成を貼り付けてください。</p>'
+        + '<details class="how sync-how"><summary>Firebaseの構成を貼り付ける</summary>'
         + '<div class="row col"><textarea id="sync-config" class="field" rows="4" placeholder="Firebaseの構成（const firebaseConfig = {…}）を貼り付け"></textarea></div>'
-        + '<div class="row actions"><button class="link" onclick="CK.Sync.saveConfig()">同期を設定する</button></div>';
+        + '<div class="row actions"><button class="link" onclick="CK.Sync.saveConfig()">同期を設定する</button></div></details>';
       return;
     }
     if (user) {

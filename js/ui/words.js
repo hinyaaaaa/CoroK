@@ -9,6 +9,8 @@ function openWords(deckId) {
   wordsDeckId = deckId; wordsFilter = 'all'; wordsShown = WORDS_PAGE; wordsSel = null;
   document.getElementById('word-search').value = '';
   showScreen('words');
+  const io = document.getElementById('words-io');
+  try { if (io) io.open = (loadWords().filter(w => w.deckId === deckId).length === 0); } catch (e) { /* 開閉は見た目だけ */ }
 }
 function wordsReset() { wordsShown = WORDS_PAGE; renderWords(); }
 function setWordsFilter(f) { wordsFilter = f; wordsShown = WORDS_PAGE; renderWords(); }

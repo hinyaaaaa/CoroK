@@ -129,7 +129,7 @@ with sync_playwright() as p:
     pg.evaluate("openWords(1)"); pg.wait_for_timeout(400)
 
     # 6. 書き出し → そのまま取り込める
-    pg.click('.words-actions >> text=書き出す'); pg.wait_for_timeout(400)
+    pg.evaluate("document.getElementById('words-io').open=true"); pg.click('.words-actions >> text=書き出す'); pg.wait_for_timeout(400)
     ok(pg.evaluate("document.getElementById('sheet-export').classList.contains('open')"), '書き出しの画面が開く')
     ok(pg.evaluate("document.querySelectorAll('#export-kind .seg-item').length") == 3, '種類（単語・コロケーション・用語）を選べる', pg.inner_text('#export-kind').replace('\n', ' '))
     pg.evaluate("setExport('kind','colloc')"); pg.wait_for_timeout(200)

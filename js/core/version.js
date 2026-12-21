@@ -6,7 +6,7 @@
   var CK = root.CK = root.CK || {};
   CK.APP = 'CoroK';
   CK.ID = 'corok';
-  CK.VERSION = '2.1.0';
+  CK.VERSION = '2.1.1';
   CK.PREFIX = 'cr_';            // localStorage / Firestore コレクションの接頭辞
   CK.CACHE_PREFIX = 'corok-';   // Cache Storage / IndexedDB の接頭辞
   if (typeof module !== 'undefined' && module.exports) module.exports = CK;

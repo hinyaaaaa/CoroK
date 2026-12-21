@@ -920,3 +920,13 @@ kbd{border-radius:6px}
 .choice-btn:has(.spk.in) .choice-mark{margin-right:var(--s2)}
 .stamp{top:10px;right:54px}
 .edge-top{background:linear-gradient(180deg,rgba(8,16,30,.34),rgba(8,16,30,0))}
+
+/* v2.1.1: 画面の監査で直した箇所 */
+#screen-quiz .sentence-box{flex:1 1 auto;max-height:min(46svh,420px);margin-bottom:var(--s4)}
+#screen-quiz #q-answer-area{margin-top:0;padding-top:0}
+.how summary{text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.words-io{margin-bottom:var(--s3)}
+.words-io .words-actions{margin-top:var(--s2)}
+.sync-how{padding:0 var(--s4)}
+.sync-how .row{padding-left:0;padding-right:0}
+.list .how summary{text-shadow:none}
